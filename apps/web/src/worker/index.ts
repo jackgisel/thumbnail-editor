@@ -1,9 +1,17 @@
 import { Hono } from "hono";
-import { aiRoutes } from "./routes/ai";
-import { assetRoutes } from "./routes/assets";
+import type { AnalysisJob } from "../shared/api";
+import { handleAnalysisBatch } from "./lib/analyzer";
 import { isAuthenticated, login, logout, requireAuth } from "./lib/auth";
+import { type AppEnv, errorHandler } from "./lib/http";
+import { handleMcpRequest } from "./mcp/server";
+import { aiRoutes } from "./routes/ai";
+import { projectRoutes } from "./routes/projects";
+import { libraryRoutes, thumbnailRoutes } from "./routes/thumbnails";
+import { uploadRoutes } from "./routes/uploads";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppEnv>();
+
+app.onError(errorHandler);
 
 app.get("/api/health", (c) => c.json({ ok: true }));
 
@@ -22,16 +30,21 @@ app.post("/api/auth/logout", (c) => {
 
 app.use("/api/*", requireAuth);
 app.use("/mcp", requireAuth);
+app.use("/mcp/*", requireAuth);
 
+app.route("/api/thumbnails", thumbnailRoutes);
+app.route("/api", libraryRoutes);
+app.route("/api/projects", projectRoutes);
+app.route("/api/uploads", uploadRoutes);
 app.route("/api/ai", aiRoutes);
-app.route("/api/assets", assetRoutes);
+
+app.all("/mcp", (c) => handleMcpRequest(c.req.raw, c.env));
 
 app.notFound((c) => c.json({ error: "not found" }, 404));
 
 export default {
   fetch: app.fetch,
-  // Placeholder consumer; the analysis pipeline replaces this.
-  async queue(batch: MessageBatch<unknown>) {
-    batch.ackAll();
+  async queue(batch: MessageBatch<AnalysisJob>, env: Env) {
+    await handleAnalysisBatch(batch, env);
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env, AnalysisJob>;

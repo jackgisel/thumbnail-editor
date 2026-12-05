@@ -10,7 +10,8 @@
     "deploy": "pnpm build && wrangler deploy",
     "check": "tsc -b && vite build && wrangler deploy --dry-run",
     "cf-typegen": "wrangler types",
-    "typecheck": "tsc -b --pretty false"
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.8",
@@ -36,6 +37,7 @@
     "tailwindcss": "^4.1.17",
     "typescript": "5.9.3",
     "vite": "^7.0.0",
+    "vitest": "5.1.2",
     "wrangler": "4.171.0"
   }
 }

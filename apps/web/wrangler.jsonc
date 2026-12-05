@@ -45,8 +45,10 @@
       }
     ]
   },
+  // AI has no local simulator: always call the real Workers AI (needs `wrangler login` in dev).
   "ai": {
-    "binding": "AI"
+    "binding": "AI",
+    "remote": true
   },
   "vars": {
     "AI_GATEWAY_ID": "default"

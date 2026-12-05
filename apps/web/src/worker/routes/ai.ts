@@ -1,60 +1,35 @@
 import { Hono } from "hono";
+import { HttpError, type AppEnv, badRequest, isRecord, readJson, stringArray } from "../lib/http";
+import { errorMessage, isTransientAiError } from "../lib/ai";
+import { type CopyReference, suggestCopy } from "../lib/copy";
+import { toThumbnail, type ThumbnailRow } from "../lib/rows";
 
-/**
- * AI Gateway stubs for follow-up slices.
- * Real implementations should call `env.AI.run(..., { gateway: { id } })`.
- */
-export const aiRoutes = new Hono<{ Bindings: Env }>();
-
-aiRoutes.get("/", (c) =>
-  c.json({
-    status: "stub",
-    gatewayId: c.env.AI_GATEWAY_ID ?? "default",
-    endpoints: [
-      "POST /api/ai/suggest-copy",
-      "POST /api/ai/layout-ideas",
-      "POST /api/ai/background",
-    ],
-  }),
-);
+export const aiRoutes = new Hono<AppEnv>();
 
 aiRoutes.post("/suggest-copy", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  return c.json({
-    status: "stub",
-    note: "Wire to AI Gateway for title / CTA suggestions",
-    gatewayId: c.env.AI_GATEWAY_ID ?? "default",
-    echo: body,
-    suggestions: [
-      "Stop scrolling — this changes everything",
-      "I tested it so you don't have to",
-      "The setup nobody talks about",
-    ],
-  });
-});
+  const body = await readJson(c, 16 * 1024);
+  if (!isRecord(body) || typeof body.topic !== "string" || !body.topic.trim()) throw badRequest("topic is required");
+  const topic = body.topic.trim().slice(0, 500);
+  const ids = body.referenceIds === undefined ? [] : stringArray(body.referenceIds, "referenceIds", 20, 100).slice(0, 8);
 
-aiRoutes.post("/layout-ideas", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  return c.json({
-    status: "stub",
-    note: "Wire to AI Gateway for layout / composition ideas",
-    gatewayId: c.env.AI_GATEWAY_ID ?? "default",
-    echo: body,
-    ideas: [
-      { name: "Left text / right subject", confidence: 0.82 },
-      { name: "Bold center stack", confidence: 0.74 },
-      { name: "Bottom bar caption", confidence: 0.69 },
-    ],
-  });
-});
+  let references: CopyReference[] = [];
+  if (ids.length) {
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM thumbnails WHERE status = 'ready' AND id IN (${ids.map(() => "?").join(",")})`,
+    )
+      .bind(...ids)
+      .all<ThumbnailRow>();
+    references = results.map(toThumbnail).map((t) => ({
+      ocrText: t.ocrText,
+      layout: t.layout,
+      whyItWorks: t.analysis?.whyItWorks ?? "",
+    }));
+  }
 
-aiRoutes.post("/background", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  return c.json({
-    status: "stub",
-    note: "Wire to AI Gateway / image models for fill helpers",
-    gatewayId: c.env.AI_GATEWAY_ID ?? "default",
-    echo: body,
-    result: null,
-  });
+  try {
+    return c.json({ suggestions: await suggestCopy(c.env, topic, references) });
+  } catch (err) {
+    if (isTransientAiError(err)) throw new HttpError(503, "AI is busy, try again shortly", errorMessage(err));
+    throw new HttpError(502, "AI request failed", errorMessage(err));
+  }
 });

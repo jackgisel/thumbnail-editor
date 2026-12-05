@@ -7,9 +7,9 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [
     react(),
-    // Keep bindings local-first so `pnpm dev` works without Cloudflare auth.
-    // Set CLOUDFLARE_API_TOKEN and flip remoteBindings when wiring real AI Gateway.
-    cloudflare({ remoteBindings: false }),
+    // D1/R2/Queues stay local; bindings marked `"remote": true` in wrangler.jsonc
+    // (only AI, which has no local simulator) call Cloudflare. Needs `wrangler login`.
+    cloudflare({ remoteBindings: true }),
     tailwindcss(),
   ],
   resolve: {
