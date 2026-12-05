@@ -1,0 +1,23 @@
+{
+  "name": "thumbnail-editor",
+  "private": true,
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "dev": "pnpm --filter @thumbnail-editor/web dev",
+    "build": "pnpm --filter @thumbnail-editor/web build",
+    "check": "pnpm --filter @thumbnail-editor/web check",
+    "deploy": "pnpm --filter @thumbnail-editor/web deploy",
+    "typecheck": "pnpm -r typecheck",
+    "cf-typegen": "pnpm --filter @thumbnail-editor/web cf-typegen"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp"
+    ]
+  }
+}
