@@ -61,7 +61,7 @@ function parseJson<T>(text: string | null, fallback: T): T {
   }
 }
 
-function stringList(text: string | null): string[] {
+export function stringList(text: string | null): string[] {
   const v = parseJson<unknown>(text, []);
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }

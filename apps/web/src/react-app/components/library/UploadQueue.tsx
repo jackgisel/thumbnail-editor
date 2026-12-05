@@ -58,12 +58,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       active.current++;
       try {
         patch(item.id, { status: "preparing", progress: 0, error: undefined });
-        const { preview, width, height } = await makePreview(item.file);
+        const { preview, width, height, colors } = await makePreview(item.file);
         patch(item.id, { status: "uploading" });
         let lastTick = 0;
         const res = await api.thumbnails.upload(
           item.file,
-          { preview: preview ?? undefined, width: width || undefined, height: height || undefined },
+          { preview: preview ?? undefined, width: width || undefined, height: height || undefined, colors },
           (fraction) => {
             const now = performance.now();
             if (now - lastTick > 100 || fraction === 1) {

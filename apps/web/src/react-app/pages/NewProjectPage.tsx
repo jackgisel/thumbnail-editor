@@ -4,6 +4,7 @@ import {
   addLayer,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  createBlankDocument,
   createEmptyDocument,
   createImageLayer,
   type ImageLayer,
@@ -48,7 +49,7 @@ function createProject(ref: string | null): Promise<Project> {
     const t = await api.thumbnails.get(ref);
     return api.projects.create({
       name: remixName(t),
-      document: addLayer(createEmptyDocument(), createReferenceLayer(t)),
+      document: addLayer(createBlankDocument(), createReferenceLayer(t)),
       referenceIds: [t.id],
     });
   })();

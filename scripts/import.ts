@@ -10,6 +10,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import sharp from "sharp";
+import { extractPalette } from "../apps/web/src/shared/palette";
 
 const DEFAULT_URL = "https://thumbnails.jackpacklabs.com";
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif"]);
@@ -87,6 +88,7 @@ async function importOne(file: string, opts: Options, token: string): Promise<{ 
   if (bytes.byteLength > MAX_BYTES) return { outcome: "skipped", detail: "larger than 25 MB" };
 
   let preview: Buffer;
+  let colors: string[] = [];
   let width: number | undefined;
   let height: number | undefined;
   try {
@@ -95,7 +97,9 @@ async function importOne(file: string, opts: Options, token: string): Promise<{ 
     const meta = await image.metadata();
     width = meta.autoOrient?.width ?? meta.width;
     height = meta.autoOrient?.height ?? meta.height;
-    preview = await image.resize({ width: 640, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+    preview = await image.clone().resize({ width: 640, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+    const sample = await image.clone().resize(64, 36, { fit: "fill" }).ensureAlpha().raw().toBuffer();
+    colors = extractPalette(sample);
   } catch (err) {
     if (ext === ".heic" || ext === ".heif") return { outcome: "skipped", detail: "HEIC not supported by this sharp build" };
     return { outcome: "failed", detail: `could not decode: ${(err as Error).message}` };
@@ -106,6 +110,7 @@ async function importOne(file: string, opts: Options, token: string): Promise<{ 
   form.append("preview", new Blob([new Uint8Array(preview)], { type: "image/webp" }), "preview.webp");
   if (width) form.append("width", String(width));
   if (height) form.append("height", String(height));
+  if (colors.length) form.append("colors", JSON.stringify(colors));
 
   for (let attempt = 1; ; attempt += 1) {
     const res = await fetch(`${opts.url}/api/thumbnails`, {

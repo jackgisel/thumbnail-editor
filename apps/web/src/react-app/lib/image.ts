@@ -1,3 +1,4 @@
+import { extractPalette } from "../../shared/palette";
 /** Client-side image helpers for ingest. */
 
 export const ACCEPTED_IMAGE = /^image\/(png|jpe?g|webp|gif|avif|heic|heif)$/i;
@@ -8,7 +9,7 @@ export function isImageFile(file: File): boolean {
   return EXT.test(file.name);
 }
 
-export type PreviewResult = { preview: Blob | null; width: number; height: number };
+export type PreviewResult = { preview: Blob | null; width: number; height: number; colors: string[] };
 
 /**
  * Decode an image, read its natural size, and render a 640px-wide WebP preview.
@@ -21,7 +22,7 @@ export async function makePreview(file: File, maxWidth = 640, quality = 0.8): Pr
     bitmap = await createImageBitmap(file);
   } catch {
     const dims = await readDimsViaImg(file).catch(() => ({ width: 0, height: 0 }));
-    return { preview: null, ...dims };
+    return { preview: null, colors: [], ...dims };
   }
   const { width, height } = bitmap;
   try {
@@ -49,7 +50,7 @@ export async function makePreview(file: File, maxWidth = 640, quality = 0.8): Pr
         blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", quality));
       }
     }
-    return { preview: blob, width, height };
+    return { preview: blob, width, height, colors: samplePalette(bitmap) };
   } finally {
     bitmap.close();
   }
@@ -128,4 +129,18 @@ export async function filesFromDataTransfer(dt: DataTransfer): Promise<File[]> {
 
 export function dragHasFiles(e: { dataTransfer: DataTransfer | null }): boolean {
   return Array.from(e.dataTransfer?.types ?? []).includes("Files");
+}
+
+/** Dominant colors from a 64×36 downsample; empty if the canvas is unavailable. */
+function samplePalette(bitmap: ImageBitmap): string[] {
+  try {
+    const canvas =
+      typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 36) : Object.assign(document.createElement("canvas"), { width: 64, height: 36 });
+    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!ctx) return [];
+    ctx.drawImage(bitmap, 0, 0, 64, 36);
+    return extractPalette(ctx.getImageData(0, 0, 64, 36).data);
+  } catch {
+    return [];
+  }
 }

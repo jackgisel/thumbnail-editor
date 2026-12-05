@@ -5,6 +5,6 @@
 - Fonts available to text layers are `FONT_FAMILIES` in `types.ts`. They must match the Google Fonts link in `apps/web/index.html`.
 - Schema changes go in a new `apps/web/migrations/000N_*.sql` (never edit applied migrations), then `pnpm db:migrate`.
 - After editing `wrangler.jsonc`, run `pnpm cf-typegen`.
-- Before deploying: `pnpm typecheck && pnpm test && pnpm build`. Deploy with `pnpm deploy`.
+- Before deploying: `pnpm typecheck && pnpm test && pnpm build`. Deploy with `pnpm run deploy` (plain `pnpm deploy` is a built-in pnpm command).
 - Never commit the owner token. It lives in `~/.config/thumbnail-editor/token` and in the Worker secret `OWNER_TOKEN`.
 - The library is reachable through the `thumbnails` MCP server (`.mcp.json`) when `THUMBNAILS_TOKEN` is set.

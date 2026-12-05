@@ -119,6 +119,8 @@ export type UploadMeta = {
   preview?: Blob;
   width?: number;
   height?: number;
+  /** Dominant colors measured from pixels (#rrggbb). */
+  colors?: string[];
   sourceUrl?: string;
   videoTitle?: string;
   channel?: string;
@@ -222,6 +224,7 @@ export const api = {
       if (meta.preview) form.append("preview", meta.preview, "preview.webp");
       if (meta.width) form.append("width", String(meta.width));
       if (meta.height) form.append("height", String(meta.height));
+      if (meta.colors?.length) form.append("colors", JSON.stringify(meta.colors));
       if (meta.sourceUrl) form.append("source_url", meta.sourceUrl);
       if (meta.videoTitle) form.append("video_title", meta.videoTitle);
       if (meta.channel) form.append("channel", meta.channel);

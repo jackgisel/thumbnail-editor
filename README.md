@@ -83,7 +83,7 @@ pnpm dev                                           # http://localhost:5173
 | `pnpm test` | Vitest: editor-core + Worker helpers |
 | `pnpm typecheck` | TypeScript across the workspace |
 | `pnpm build` | Production build |
-| `pnpm deploy` | Build and deploy to Cloudflare |
+| `pnpm run deploy` | Build and deploy to Cloudflare |
 | `pnpm db:migrate` | Apply D1 migrations to production |
 | `pnpm cf-typegen` | Regenerate `worker-configuration.d.ts` after changing `wrangler.jsonc` |
 

@@ -20,6 +20,22 @@ function fieldInt(form: FormData, key: string): number | null {
   return Number.isFinite(n) && n > 0 && n < 100_000 ? n : null;
 }
 
+/** Pixel-measured palette from the uploader: JSON array of #rrggbb, max 8. */
+function fieldColors(form: FormData): string[] {
+  const raw = fieldString(form, "colors", 500);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
+      .map((c) => c.toLowerCase())
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 /** Validates bytes as a supported image and returns its sniffed content type. */
 export function requireImage(bytes: ArrayBuffer, maxBytes: number, allowed?: Set<string>): string {
   if (bytes.byteLength === 0) throw badRequest("file is empty");
@@ -60,8 +76,8 @@ export async function ingestThumbnail(env: Env, form: FormData): Promise<{ resul
   try {
     await env.DB.prepare(
       `INSERT INTO thumbnails (id, sha256, original_key, preview_key, filename, content_type, width, height, bytes,
-         source_url, video_title, channel, notes, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+         source_url, video_title, channel, notes, colors, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
     )
       .bind(
         id,
@@ -77,6 +93,7 @@ export async function ingestThumbnail(env: Env, form: FormData): Promise<{ resul
         fieldString(form, "video_title", 500),
         fieldString(form, "channel", 200),
         fieldString(form, "notes", 10_000) ?? "",
+        JSON.stringify(fieldColors(form)),
       )
       .run();
   } catch (err) {

@@ -78,3 +78,15 @@ describe("images", () => {
     expect(toBase64(new TextEncoder().encode("hi"))).toBe("aGk=");
   });
 });
+
+describe("extractPalette", () => {
+  it("returns dominant distinct colors, most common first", async () => {
+    const { extractPalette } = await import("../../shared/palette");
+    const px: number[] = [];
+    for (let i = 0; i < 70; i += 1) px.push(0x1d, 0x4e, 0xd8, 255); // blue
+    for (let i = 0; i < 25; i += 1) px.push(0xef, 0x44, 0x44, 255); // red
+    for (let i = 0; i < 5; i += 1) px.push(0x1e, 0x4f, 0xd9, 255); // near-blue, merged
+    for (let i = 0; i < 5; i += 1) px.push(0, 0, 0, 0); // transparent, ignored
+    expect(extractPalette(px)).toEqual(["#1d4ed8", "#ef4444"]);
+  });
+});

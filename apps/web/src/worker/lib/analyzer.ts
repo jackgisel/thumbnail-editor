@@ -3,7 +3,7 @@ import { VISION_MODEL, errorMessage, isTransientAiError, responseOf, responseToO
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_SYSTEM_PROMPT, ANALYSIS_USER_PROMPT, normalizeAnalysis } from "./analysis";
 import { toBase64 } from "./images";
 import { getThumbnailRow } from "./thumbnails-repo";
-import type { ThumbnailRow } from "./rows";
+import { stringList, type ThumbnailRow } from "./rows";
 
 /** Images above this are not sent to the vision model (no resizing is available in Workers). */
 const MAX_MODEL_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -13,13 +13,16 @@ export const MAX_ATTEMPTS = 6;
 /** Failure that retrying will not fix (bad image, unparseable output). */
 export class PermanentAnalysisError extends Error {}
 
-export async function runVisionModel(env: Env, dataUri: string): Promise<ThumbnailAnalysis> {
+export async function runVisionModel(env: Env, dataUri: string, measuredColors: string[] = []): Promise<ThumbnailAnalysis> {
+  const colorHint = measuredColors.length
+    ? ` Dominant colours measured from the pixels, most prominent first: ${measuredColors.join(", ")}. Use these exact hex values in colors and in the recreate steps (pick the closest one for each element).`
+    : "";
   const messages = [
     { role: "system", content: ANALYSIS_SYSTEM_PROMPT },
     {
       role: "user",
       content: [
-        { type: "text", text: ANALYSIS_USER_PROMPT },
+        { type: "text", text: ANALYSIS_USER_PROMPT + colorHint },
         { type: "image_url", image_url: { url: dataUri } },
       ],
     },
@@ -84,7 +87,10 @@ export async function analyzeThumbnail(env: Env, id: string): Promise<"ready" | 
   if (!row) return "missing";
   await env.DB.prepare("UPDATE thumbnails SET status = 'analyzing', error = NULL WHERE id = ?").bind(id).run();
   const dataUri = await loadImage(env, row);
-  const analysis = await runVisionModel(env, dataUri);
+  // Colors measured from pixels at upload beat the model's guesses.
+  const measured = stringList(row.colors);
+  const modelAnalysis = await runVisionModel(env, dataUri, measured);
+  const analysis = measured.length > 0 ? { ...modelAnalysis, colors: measured } : modelAnalysis;
   await env.DB.prepare(
     `UPDATE thumbnails SET status = 'ready', error = NULL, description = ?, ocr_text = ?, tags = ?, colors = ?,
        layout = ?, analysis = ?, model = ?, analyzed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
