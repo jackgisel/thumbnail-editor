@@ -21,12 +21,16 @@
       "preview_bucket_name": "thumbnail-editor-assets-preview"
     }
   ],
-  // Asset metadata / tags — replace database_id before deploy
+  // Asset metadata / tags — replace database_id before deploy.
+  // Local `pnpm dev` uses workerd's SQLite D1; schema is also ensured at runtime.
+  // Apply migrations: pnpm --filter @thumbnail-editor/web exec wrangler d1 migrations apply thumbnail-editor --local
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "thumbnail-editor",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "preview_database_id": "thumbnail-editor-local",
+      "migrations_dir": "migrations"
     }
   ],
   // Workers AI binding. Every env.AI.run() call passes gateway: { id: AI_GATEWAY_ID }.

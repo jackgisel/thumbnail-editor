@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useReducer, useRef } from "react";
 import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
   HistoryStack,
   addLayer,
   cloneDocument,
@@ -145,7 +147,17 @@ export function useEditorState() {
     },
     addImageFromFile: async (file: File) => {
       const src = await readFileAsDataUrl(file);
-      const layer = createImageLayer(src, { name: file.name || "Image" });
+      const layer = createImageLayer(src, {
+        name: file.name || "Image",
+        ...(await fitImageLayer(src)),
+      });
+      commit(addLayer(state.document, layer, true), layer.id);
+    },
+    addImageFromSrc: async (src: string, name = "Image") => {
+      const layer = createImageLayer(src, {
+        name,
+        ...(await fitImageLayer(src)),
+      });
       commit(addLayer(state.document, layer, true), layer.id);
     },
     deleteSelected: () => {
@@ -165,5 +177,46 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = reject;
     reader.readAsDataURL(file);
+  });
+}
+
+async function fitImageLayer(src: string): Promise<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}> {
+  try {
+    const size = await loadImageSize(src);
+    const scale = Math.min(
+      CANVAS_WIDTH / size.width,
+      CANVAS_HEIGHT / size.height,
+      1,
+    );
+    const width = Math.max(1, Math.round(size.width * scale));
+    const height = Math.max(1, Math.round(size.height * scale));
+    return {
+      width,
+      height,
+      x: Math.round((CANVAS_WIDTH - width) / 2),
+      y: Math.round((CANVAS_HEIGHT - height) / 2),
+    };
+  } catch {
+    return {
+      x: 0,
+      y: 0,
+      width: CANVAS_WIDTH,
+      height: CANVAS_HEIGHT,
+    };
+  }
+}
+
+function loadImageSize(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () =>
+      resolve({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => reject(new Error("Failed to load image dimensions"));
+    image.src = src;
   });
 }

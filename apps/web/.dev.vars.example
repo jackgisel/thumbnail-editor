@@ -8,3 +8,7 @@ AI_GATEWAY_ID=default
 # For live AI during `pnpm dev`, also:
 # 1) export CLOUDFLARE_API_TOKEN=...
 # 2) set "ai": { "binding": "AI", "remote": true } in wrangler.jsonc
+#
+# R2 (ASSETS) and D1 (DB) use local workerd storage by default with
+# remoteBindings: false — no extra vars required for asset ingest.
+# If bindings fail, the Worker falls back to in-memory asset storage.
