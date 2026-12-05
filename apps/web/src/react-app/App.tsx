@@ -4,6 +4,7 @@ import {
   updateLayer,
   type Document,
 } from "@thumbnail-editor/editor-core";
+import { AiAssistPanel } from "@/components/editor/AiAssistPanel";
 import { EditorCanvas } from "@/components/editor/EditorCanvas";
 import { LayerList } from "@/components/editor/LayerList";
 import { PropertiesPanel } from "@/components/editor/PropertiesPanel";
@@ -80,14 +81,22 @@ export default function App() {
             onCommit={commitDoc}
           />
         </main>
-        <PropertiesPanel
-          layer={editor.selectedLayer}
-          background={editor.document.background}
-          onChangeBackground={(background) =>
-            editor.commit({ ...editor.document, background })
-          }
-          onChange={editor.patchSelected}
-        />
+        <aside className="flex w-80 flex-col overflow-y-auto border-l border-slate-800 bg-[color:var(--color-panel)]/80">
+          <PropertiesPanel
+            layer={editor.selectedLayer}
+            background={editor.document.background}
+            onChangeBackground={(background) =>
+              editor.commit({ ...editor.document, background })
+            }
+            onChange={editor.patchSelected}
+          />
+          <AiAssistPanel
+            document={editor.document}
+            selectedLayer={editor.selectedLayer}
+            onCommit={editor.commit}
+            onPatchSelected={editor.patchSelected}
+          />
+        </aside>
       </div>
     </div>
   );

@@ -8,7 +8,9 @@ export default defineConfig({
   plugins: [
     react(),
     // Keep bindings local-first so `pnpm dev` works without Cloudflare auth.
-    // Set CLOUDFLARE_API_TOKEN and flip remoteBindings when wiring real AI Gateway.
+    // For live AI Gateway calls locally: set CLOUDFLARE_API_TOKEN and
+    // `"ai": { "binding": "AI", "remote": true }` in wrangler.jsonc.
+    // Routes fall back to curated suggestions when AI is unreachable.
     cloudflare({ remoteBindings: false }),
     tailwindcss(),
   ],

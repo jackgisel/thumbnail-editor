@@ -29,12 +29,13 @@
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
-  // Workers AI + AI Gateway placeholder. Real AI calls need Cloudflare auth
-  // (`CLOUDFLARE_API_TOKEN`) and typically `remote: true` during local dev.
+  // Workers AI binding. Every env.AI.run() call passes gateway: { id: AI_GATEWAY_ID }.
+  // For live AI in local `pnpm dev`, add `"remote": true` and set CLOUDFLARE_API_TOKEN.
   "ai": {
     "binding": "AI"
   },
   "vars": {
+    // Override in apps/web/.dev.vars or the Cloudflare dashboard.
     "AI_GATEWAY_ID": "default"
   }
 }
