@@ -13,7 +13,7 @@
     "directory": "./dist/client",
     "not_found_handling": "single-page-application"
   },
-  // R2 originals / harvested crops — create bucket before deploy
+  // R2 originals (`originals/`) + harvested crops (`harvest/`) — create bucket before deploy
   "r2_buckets": [
     {
       "binding": "ASSETS",

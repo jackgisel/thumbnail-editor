@@ -47,7 +47,7 @@ export async function runThroughGateway(
   return { text, model, gatewayId, logId };
 }
 
-function extractText(result: unknown): string {
+export function extractText(result: unknown): string {
   if (typeof result === "string") return result;
   if (!result || typeof result !== "object") return "";
 
