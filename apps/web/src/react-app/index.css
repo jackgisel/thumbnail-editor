@@ -30,8 +30,61 @@ body {
     var(--color-canvas-bg);
 }
 
-button,
-input,
-textarea {
-  font: inherit;
+/* Layered so Tailwind text-* utilities on form controls still win. */
+@layer base {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}
+
+html {
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keyboard focus stays visible everywhere, even on elements without a ring utility. */
+:focus-visible {
+  outline: 2px solid rgb(56 189 248 / 0.7);
+  outline-offset: 2px;
+}
+:where(.focus-visible\:ring-2, [class*="focus-visible:ring"]):focus-visible {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: rgb(2 6 23 / 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Touch: every control in the app shell gets a 44px target. */
+@media (pointer: coarse) {
+  .touch-targets :is(button, select, summary, input:not([type="checkbox"], [type="radio"], [type="color"])):not(.hit-44),
+  .touch-targets a:is([class*="inline-flex"], [class*="grid"]) {
+    min-height: 44px;
+  }
+  .touch-targets button:has(> svg:only-child):not(.hit-44) {
+    min-width: 44px;
+  }
+}
+
+/* A small visual control with a 44px invisible hit area. */
+.hit-44::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
 }

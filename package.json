@@ -8,7 +8,11 @@
     "check": "pnpm --filter @thumbnail-editor/web check",
     "deploy": "pnpm --filter @thumbnail-editor/web deploy",
     "typecheck": "pnpm -r typecheck",
-    "cf-typegen": "pnpm --filter @thumbnail-editor/web cf-typegen"
+    "cf-typegen": "pnpm --filter @thumbnail-editor/web cf-typegen",
+    "ingest": "tsx scripts/import.ts",
+    "test": "pnpm -r test",
+    "db:migrate": "cd apps/web && wrangler d1 migrations apply thumbnail-editor --remote",
+    "db:migrate:local": "cd apps/web && wrangler d1 migrations apply thumbnail-editor --local"
   },
   "engines": {
     "node": ">=22"
@@ -19,5 +23,9 @@
       "workerd",
       "sharp"
     ]
+  },
+  "devDependencies": {
+    "sharp": "0.35.5",
+    "tsx": "^4.23.15"
   }
 }
