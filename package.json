@@ -19,5 +19,9 @@
       "workerd",
       "sharp"
     ]
+  },
+  "devDependencies": {
+    "sharp": "0.35.5",
+    "tsx": "^4.23.15"
   }
 }

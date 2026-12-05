@@ -10,7 +10,7 @@ assetRoutes.get("/", async (c) => {
   // Light touch on bindings so local/dev surfaces misconfig early.
   let objectCountHint: string | number = "unavailable";
   try {
-    const listed = await c.env.ASSETS.list({ limit: 1 });
+    const listed = await c.env.BUCKET.list({ limit: 1 });
     objectCountHint = listed.truncated ? "1+" : 0;
   } catch {
     objectCountHint = "binding-error";
