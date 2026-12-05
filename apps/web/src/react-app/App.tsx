@@ -5,6 +5,7 @@ import {
   type Document,
 } from "@thumbnail-editor/editor-core";
 import { AiAssistPanel } from "@/components/editor/AiAssistPanel";
+import { AssetLibraryPanel } from "@/components/editor/AssetLibraryPanel";
 import { EditorCanvas } from "@/components/editor/EditorCanvas";
 import { LayerList } from "@/components/editor/LayerList";
 import { PropertiesPanel } from "@/components/editor/PropertiesPanel";
@@ -89,6 +90,11 @@ export default function App() {
               editor.commit({ ...editor.document, background })
             }
             onChange={editor.patchSelected}
+          />
+          <AssetLibraryPanel
+            onPlaceAsset={(asset) =>
+              editor.addImageFromSrc(asset.contentUrl, asset.title)
+            }
           />
           <AiAssistPanel
             document={editor.document}

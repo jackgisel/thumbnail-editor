@@ -8,9 +8,10 @@ export default defineConfig({
   plugins: [
     react(),
     // Keep bindings local-first so `pnpm dev` works without Cloudflare auth.
+    // Local R2 + D1 are emulated by workerd; AI falls back when unreachable.
     // For live AI Gateway calls locally: set CLOUDFLARE_API_TOKEN and
     // `"ai": { "binding": "AI", "remote": true }` in wrangler.jsonc.
-    // Routes fall back to curated suggestions when AI is unreachable.
+    // Asset ingest falls back to in-memory storage if R2/D1 error.
     cloudflare({ remoteBindings: false }),
     tailwindcss(),
   ],

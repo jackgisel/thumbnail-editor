@@ -1,6 +1,6 @@
 # Thumbnail Editor
 
-Lightweight YouTube-style thumbnail editor (1280×720) on Cloudflare Workers + React. Canvas editor shell plus **AI assist** (copy / layout / fill) routed through Cloudflare AI Gateway behind Worker APIs.
+Lightweight YouTube-style thumbnail editor (1280×720) on Cloudflare Workers + React. Canvas editor shell, **AI assist** (copy / layout / fill) via AI Gateway, and an **asset library** (URL / upload ingest → R2 + D1) with place-on-canvas.
 
 ## Requirements
 
@@ -37,6 +37,20 @@ pnpm cf-typegen   # regenerate Worker Env types after wrangler changes
 pnpm deploy       # deploy apps/web (needs Cloudflare auth + real resource IDs)
 ```
 
+### Local D1 migrations (optional)
+
+`pnpm dev` bootstraps the `assets` table at runtime if needed. To apply the checked-in migration explicitly against local D1:
+
+```bash
+pnpm --filter @thumbnail-editor/web exec wrangler d1 migrations apply thumbnail-editor --local
+```
+
+For the remote database (after you create a real D1 id):
+
+```bash
+pnpm --filter @thumbnail-editor/web exec wrangler d1 migrations apply thumbnail-editor --remote
+```
+
 ## What’s included
 
 | Path | Role |
@@ -67,16 +81,30 @@ Also: `GET /api/ai/` (status), `GET /api/health`.
 
 Locally, if Workers AI / AI Gateway is unreachable, routes return curated **fallbacks** so the UX still works without Cloudflare auth.
 
-### Stubbed asset routes
+### Asset library (R2 + D1)
 
-- `/api/assets/*` — list, ingest, harvest (R2 + D1 + vision follow-up)
+Right-rail **Asset library** panel:
 
-## Cloudflare setup (for deploy + live AI)
+1. Paste an image URL or upload a file → `POST /api/assets/ingest`
+2. Originals stored in R2 (`ASSETS`); searchable metadata in D1 (`DB`)
+3. Browse / search the catalog → click an asset to place it on the canvas
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/assets?q=` | List / search assets (title, tags, source, URL) |
+| `GET /api/assets/:id` | Asset metadata |
+| `GET /api/assets/:id/content` | Stream original bytes (used as image layer `src`) |
+| `POST /api/assets/ingest` | JSON `{ url, title?, tags? }` or multipart `file` |
+| `POST /api/assets/harvest` | Stub only — AI crop/harvest is a separate follow-up |
+
+Local fallbacks: if R2 or D1 misbehave during `pnpm dev`, ingest/list use an **in-memory** store for the Worker process (data resets on restart). The UI shows `memory` vs `r2+d1` in the panel.
+
+## Cloudflare setup (for deploy + live AI / assets)
 
 Before a real deploy, configure in `apps/web/wrangler.jsonc`:
 
-1. **R2** bucket `thumbnail-editor-assets` (binding `ASSETS`)
-2. **D1** database `thumbnail-editor` — replace the placeholder `database_id`
+1. **R2** bucket `thumbnail-editor-assets` (binding `ASSETS`) — create the bucket (and optional preview bucket) in the dashboard or via `wrangler r2 bucket create`
+2. **D1** database `thumbnail-editor` — replace the placeholder `database_id`, then apply migrations (`--remote`)
 3. **Workers AI** binding `AI` (already declared)
 4. **AI Gateway** — `vars.AI_GATEWAY_ID` (defaults to `default`; create a gateway in the Cloudflare dashboard or use `default`)
 
@@ -85,9 +113,9 @@ Before a real deploy, configure in `apps/web/wrangler.jsonc`:
 | Name | Where | Required | Notes |
 | --- | --- | --- | --- |
 | `AI` | `wrangler.jsonc` → `ai.binding` | Yes (for live AI) | Workers AI binding; all `env.AI.run` calls pass `gateway: { id }` |
-| `AI_GATEWAY_ID` | `wrangler.jsonc` → `vars` or `.dev.vars` | Yes | Gateway id / name in the same account as the Worker |
-| `ASSETS` | R2 binding | Deploy | Asset originals |
-| `DB` | D1 binding | Deploy | Metadata (asset harvest follow-up) |
+| `AI_GATEWAY_ID` | `wrangler.jsonc` → `vars` or `.dev.vars` | Yes (for live AI) | Gateway id / name in the same account as the Worker |
+| `ASSETS` | R2 binding | Yes (for durable assets) | Originals under `originals/<id>.*`; local workerd emulates R2 |
+| `DB` | D1 binding | Yes (for durable catalog) | `assets` table (title, tags, source, r2_key, …); local SQLite via workerd |
 | `CLOUDFLARE_API_TOKEN` | shell env / CI | Optional local | Needed for **live** AI during `pnpm dev` when using remote AI |
 
 Local overrides: copy `apps/web/.dev.vars.example` → `apps/web/.dev.vars`.
@@ -99,7 +127,7 @@ AI_GATEWAY_ID=default
 
 ### Live AI during local `pnpm dev`
 
-`pnpm dev` uses the Cloudflare Vite plugin with `remoteBindings: false` so the editor runs without Cloudflare login. AI routes fall back locally until remote AI is enabled.
+`pnpm dev` uses the Cloudflare Vite plugin with `remoteBindings: false` so the editor runs without Cloudflare login. AI routes fall back locally until remote AI is enabled. R2/D1 use **local** workerd storage by default (no Cloudflare login required).
 
 To hit AI Gateway for real:
 
@@ -117,6 +145,14 @@ To hit AI Gateway for real:
 4. Restart `pnpm dev`
 
 Deployed Workers use the account’s AI binding automatically; keep keys off the client and continue calling only `/api/ai/*`.
+
+### Try the asset library locally
+
+1. `pnpm install && pnpm dev`
+2. Open http://localhost:5173/
+3. In **Asset library**, paste an image URL (or Upload file), optional title/tags → Ingest
+4. Click a library thumbnail to place it on the 1280×720 canvas
+5. Confirm storage mode in the panel (`r2+d1` or `memory` fallback)
 
 ## License
 
