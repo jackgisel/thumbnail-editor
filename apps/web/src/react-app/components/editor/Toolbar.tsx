@@ -42,7 +42,7 @@ export function Toolbar({
         <span className="text-base font-semibold tracking-tight text-slate-50">
           Thumbnail Editor
         </span>
-        <span className="font-mono text-[11px] text-slate-500">shell</span>
+        <span className="font-mono text-[11px] text-slate-500">ai assist</span>
       </div>
 
       <Separator orientation="vertical" className="h-6" />

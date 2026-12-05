@@ -1,3 +1,10 @@
 # Optional local overrides for wrangler/vite Worker env.
-# AI Gateway id also lives in wrangler.jsonc vars; override here if needed.
+# Copy to apps/web/.dev.vars (gitignored).
+#
+# AI Gateway id — must match a gateway in the same Cloudflare account as the Worker.
+# Use "default" to auto-create/use the account default gateway.
 AI_GATEWAY_ID=default
+
+# For live AI during `pnpm dev`, also:
+# 1) export CLOUDFLARE_API_TOKEN=...
+# 2) set "ai": { "binding": "AI", "remote": true } in wrangler.jsonc

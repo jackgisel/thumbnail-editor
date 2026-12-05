@@ -18,13 +18,13 @@ export function PropertiesPanel({
   onChange,
 }: Props) {
   return (
-    <aside className="flex w-72 flex-col border-l border-slate-800 bg-[color:var(--color-panel)]/80">
-      <div className="px-4 py-3">
+    <div className="space-y-4 px-4 pb-4">
+      <div className="pt-3">
         <h2 className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
           Properties
         </h2>
       </div>
-      <div className="space-y-4 px-4 pb-4">
+      <div className="space-y-4">
         <Field label="Canvas fill">
           <div className="flex gap-2">
             <Input
@@ -173,7 +173,7 @@ export function PropertiesPanel({
           </>
         )}
       </div>
-    </aside>
+    </div>
   );
 }
 
