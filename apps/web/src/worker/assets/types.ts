@@ -1,7 +1,9 @@
+export type AssetSource = "upload" | "url" | "harvest";
+
 export type AssetRecord = {
   id: string;
   title: string;
-  source: "upload" | "url";
+  source: AssetSource;
   sourceUrl: string | null;
   r2Key: string;
   contentType: string;
@@ -10,6 +12,10 @@ export type AssetRecord = {
   height: number | null;
   tags: string[];
   createdAt: string;
+  /** Source asset this harvested piece was cut from (null for originals). */
+  parentAssetId: string | null;
+  /** False while waiting for library review/accept. */
+  accepted: boolean;
   /** Public Worker path to stream the original bytes. */
   contentUrl: string;
 };
@@ -41,4 +47,6 @@ export type AssetRow = {
   height: number | null;
   tags: string;
   created_at: string;
+  parent_asset_id: string | null;
+  accepted: number | null;
 };

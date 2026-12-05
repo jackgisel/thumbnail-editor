@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import { memoryCount } from "../assets/memory-store";
+import { HarvestError, harvestAsset } from "../assets/harvest";
 import {
   IngestError,
+  acceptHarvestPieces,
+  discardHarvestPieces,
   fetchRemoteImage,
   getAssetBytes,
   getAssetMeta,
@@ -13,14 +16,19 @@ import {
 
 /**
  * Asset library: ingest (URL / upload) → R2 originals + D1 metadata.
- * Falls back to in-memory storage when local R2/D1 bindings fail.
- * Harvest (AI crop) stays stubbed for a follow-up.
+ * AI harvest crops reusable pieces via AI Gateway vision, with local fallbacks.
  */
 export const assetRoutes = new Hono<{ Bindings: Env }>();
 
 assetRoutes.get("/", async (c) => {
   const query = c.req.query("q") ?? c.req.query("query") ?? null;
-  const listed = await listAssets(c.env, query);
+  const includePending = c.req.query("includePending") === "1";
+  const parentAssetId = c.req.query("parent") ?? null;
+  const listed = await listAssets(c.env, {
+    query,
+    includePending,
+    parentAssetId,
+  });
 
   let objectCountHint: string | number = "unavailable";
   try {
@@ -35,6 +43,8 @@ assetRoutes.get("/", async (c) => {
     storage: listed.storage,
     reason: listed.reason,
     query,
+    includePending,
+    parentAssetId,
     storageMeta: {
       r2Binding: "ASSETS",
       d1Binding: "DB",
@@ -47,6 +57,8 @@ assetRoutes.get("/", async (c) => {
       "GET /api/assets/:id/content",
       "POST /api/assets/ingest",
       "POST /api/assets/harvest",
+      "POST /api/assets/harvest/accept",
+      "POST /api/assets/harvest/discard",
     ],
     assets: listed.assets,
   });
@@ -173,19 +185,129 @@ assetRoutes.post("/ingest", async (c) => {
 });
 
 assetRoutes.post("/harvest", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  return c.json(
-    {
-      status: "stub",
-      note: "AI crop/harvest is a separate follow-up (TE-5). Use /ingest for library ingest.",
-      accepted: false,
-      echo: body,
-      pieces: [],
-    },
-    501,
-  );
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    const assetId =
+      asString(body.assetId) ||
+      asString(body.id) ||
+      asString(body.sourceAssetId);
+    if (!assetId) {
+      return c.json(
+        {
+          status: "error",
+          error: "Provide JSON `{ assetId }` for a library source asset",
+        },
+        400,
+      );
+    }
+
+    const autoAccept =
+      body.autoAccept === true || body.autoAccept === "true" || body.autoAccept === 1;
+
+    const result = await harvestAsset(c.env, assetId, { autoAccept });
+    return c.json(
+      {
+        status: result.status,
+        source: result.source,
+        model: result.model,
+        gatewayId: result.gatewayId,
+        logId: result.logId,
+        reason: result.reason,
+        storage: result.storage,
+        storageReason: result.storageReason,
+        parent: result.parent,
+        pieces: result.pieces,
+        accepted: autoAccept,
+      },
+      201,
+    );
+  } catch (error) {
+    if (error instanceof HarvestError) {
+      return c.json({ status: "error", error: error.message }, error.status);
+    }
+    return c.json(
+      {
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      },
+      500,
+    );
+  }
+});
+
+assetRoutes.post("/harvest/accept", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    const ids = parseIdList(body.pieceIds ?? body.ids ?? body.assetIds);
+    if (ids.length === 0) {
+      return c.json(
+        { status: "error", error: "Provide `{ pieceIds: string[] }`" },
+        400,
+      );
+    }
+    const result = await acceptHarvestPieces(c.env, ids);
+    return c.json({
+      status: result.storage === "memory" ? "fallback" : "ok",
+      storage: result.storage,
+      reason: result.reason,
+      accepted: result.accepted,
+    });
+  } catch (error) {
+    return c.json(
+      {
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      },
+      500,
+    );
+  }
+});
+
+assetRoutes.post("/harvest/discard", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    const ids = parseIdList(body.pieceIds ?? body.ids ?? body.assetIds);
+    if (ids.length === 0) {
+      return c.json(
+        { status: "error", error: "Provide `{ pieceIds: string[] }`" },
+        400,
+      );
+    }
+    const result = await discardHarvestPieces(c.env, ids);
+    return c.json({
+      status: result.storage === "memory" ? "fallback" : "ok",
+      storage: result.storage,
+      reason: result.reason,
+      discarded: result.discarded,
+    });
+  } catch (error) {
+    return c.json(
+      {
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      },
+      500,
+    );
+  }
 });
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function parseIdList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean)
+    .slice(0, 40);
 }

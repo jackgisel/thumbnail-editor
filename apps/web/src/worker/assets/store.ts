@@ -1,7 +1,13 @@
-import { memoryGet, memoryList, memoryPut } from "./memory-store";
+import {
+  memoryDelete,
+  memoryGet,
+  memoryList,
+  memoryPut,
+  memoryUpdateRow,
+} from "./memory-store";
 import { ensureAssetSchema } from "./schema";
 import { parseTags, rowToRecord, tagsToJson } from "./serialize";
-import type { AssetRecord, AssetRow } from "./types";
+import type { AssetRecord, AssetRow, AssetSource } from "./types";
 
 export type StorageMode = "r2+d1" | "memory";
 
@@ -29,41 +35,65 @@ export function maxAssetBytes(): number {
   return MAX_BYTES;
 }
 
+export type ListAssetsOptions = {
+  query?: string | null;
+  includePending?: boolean;
+  parentAssetId?: string | null;
+};
+
 export async function listAssets(
   env: Env,
-  query?: string | null,
+  queryOrOptions?: string | null | ListAssetsOptions,
 ): Promise<ListedAssets> {
+  const options: ListAssetsOptions =
+    typeof queryOrOptions === "string" ||
+    queryOrOptions === null ||
+    queryOrOptions === undefined
+      ? { query: queryOrOptions }
+      : queryOrOptions;
+
   try {
     await ensureAssetSchema(env.DB);
-    const q = query?.trim() ?? "";
-    let rows: AssetRow[];
-    if (q) {
-      const like = `%${q.toLowerCase()}%`;
-      const result = await env.DB.prepare(
-        `SELECT * FROM assets
-         WHERE lower(title) LIKE ?1
-            OR lower(tags) LIKE ?1
-            OR lower(IFNULL(source_url, '')) LIKE ?1
-            OR lower(source) LIKE ?1
-         ORDER BY created_at DESC
-         LIMIT 200`,
-      )
-        .bind(like)
-        .all<AssetRow>();
-      rows = result.results ?? [];
-    } else {
-      const result = await env.DB.prepare(
-        `SELECT * FROM assets ORDER BY created_at DESC LIMIT 200`,
-      ).all<AssetRow>();
-      rows = result.results ?? [];
+    const q = options.query?.trim() ?? "";
+    const includePending = Boolean(options.includePending);
+    const parentAssetId = options.parentAssetId?.trim() || null;
+
+    const clauses: string[] = [];
+    const binds: unknown[] = [];
+
+    if (!includePending) {
+      clauses.push(`IFNULL(accepted, 1) != 0`);
     }
+    if (parentAssetId) {
+      binds.push(parentAssetId);
+      clauses.push(`parent_asset_id = ?${binds.length}`);
+    }
+    if (q) {
+      binds.push(`%${q.toLowerCase()}%`);
+      const idx = binds.length;
+      clauses.push(
+        `(lower(title) LIKE ?${idx}
+            OR lower(tags) LIKE ?${idx}
+            OR lower(IFNULL(source_url, '')) LIKE ?${idx}
+            OR lower(source) LIKE ?${idx}
+            OR lower(IFNULL(parent_asset_id, '')) LIKE ?${idx})`,
+      );
+    }
+
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const result = await env.DB.prepare(
+      `SELECT * FROM assets ${where} ORDER BY created_at DESC LIMIT 200`,
+    )
+      .bind(...binds)
+      .all<AssetRow>();
+
     return {
-      assets: rows.map(rowToRecord),
+      assets: (result.results ?? []).map(rowToRecord),
       storage: "r2+d1",
     };
   } catch (error) {
     return {
-      assets: memoryList(query),
+      assets: memoryList(options),
       storage: "memory",
       reason: errorMessage(error),
     };
@@ -129,11 +159,14 @@ export type IngestInput = {
   bytes: ArrayBuffer;
   contentType: string;
   title: string;
-  source: "upload" | "url";
+  source: AssetSource;
   sourceUrl?: string | null;
   tags?: string[];
   width?: number | null;
   height?: number | null;
+  parentAssetId?: string | null;
+  accepted?: boolean;
+  r2Prefix?: "originals" | "harvest";
 };
 
 export async function ingestAsset(
@@ -155,9 +188,11 @@ export async function ingestAsset(
 
   const id = crypto.randomUUID();
   const ext = extensionFor(input.contentType);
-  const r2Key = `originals/${id}${ext}`;
+  const prefix = input.r2Prefix ?? (input.source === "harvest" ? "harvest" : "originals");
+  const r2Key = `${prefix}/${id}${ext}`;
   const createdAt = new Date().toISOString();
   const tags = input.tags ?? [];
+  const accepted = input.accepted === false ? 0 : 1;
   const row: AssetRow = {
     id,
     title: input.title.trim() || defaultTitle(input.source, input.sourceUrl),
@@ -170,6 +205,8 @@ export async function ingestAsset(
     height: input.height ?? null,
     tags: tagsToJson(tags),
     created_at: createdAt,
+    parent_asset_id: input.parentAssetId ?? null,
+    accepted,
   };
 
   try {
@@ -180,13 +217,14 @@ export async function ingestAsset(
         assetId: id,
         title: row.title,
         source: row.source,
+        parentAssetId: row.parent_asset_id ?? "",
       },
     });
     await env.DB.prepare(
       `INSERT INTO assets (
         id, title, source, source_url, r2_key, content_type,
-        byte_size, width, height, tags, created_at
-      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+        byte_size, width, height, tags, created_at, parent_asset_id, accepted
+      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
     )
       .bind(
         row.id,
@@ -200,6 +238,8 @@ export async function ingestAsset(
         row.height,
         row.tags,
         row.created_at,
+        row.parent_asset_id,
+        row.accepted,
       )
       .run();
 
@@ -212,6 +252,92 @@ export async function ingestAsset(
       reason: errorMessage(error),
     };
   }
+}
+
+export async function acceptHarvestPieces(
+  env: Env,
+  pieceIds: string[],
+): Promise<{ accepted: AssetRecord[]; storage: StorageMode; reason?: string }> {
+  const accepted: AssetRecord[] = [];
+  let storage: StorageMode = "r2+d1";
+  let reason: string | undefined;
+
+  for (const id of pieceIds) {
+    try {
+      await ensureAssetSchema(env.DB);
+      const row = await env.DB.prepare(`SELECT * FROM assets WHERE id = ?1`)
+        .bind(id)
+        .first<AssetRow>();
+      if (!row || row.source !== "harvest") continue;
+
+      const nextTags = parseTags(row.tags).filter((tag) => tag !== "pending-review");
+      if (!nextTags.includes("harvested")) nextTags.push("harvested");
+
+      await env.DB.prepare(
+        `UPDATE assets SET accepted = 1, tags = ?2 WHERE id = ?1`,
+      )
+        .bind(id, tagsToJson(nextTags))
+        .run();
+
+      const updated = await env.DB.prepare(`SELECT * FROM assets WHERE id = ?1`)
+        .bind(id)
+        .first<AssetRow>();
+      if (updated) accepted.push(rowToRecord(updated));
+      storage = "r2+d1";
+    } catch (error) {
+      const mem = memoryGet(id);
+      if (!mem || mem.row.source !== "harvest") {
+        reason = errorMessage(error);
+        continue;
+      }
+      const nextTags = parseTags(mem.row.tags).filter((tag) => tag !== "pending-review");
+      if (!nextTags.includes("harvested")) nextTags.push("harvested");
+      const record = memoryUpdateRow(id, {
+        accepted: 1,
+        tags: tagsToJson(nextTags),
+      });
+      if (record) accepted.push(record);
+      storage = "memory";
+      reason = errorMessage(error);
+    }
+  }
+
+  return { accepted, storage, reason };
+}
+
+export async function discardHarvestPieces(
+  env: Env,
+  pieceIds: string[],
+): Promise<{ discarded: string[]; storage: StorageMode; reason?: string }> {
+  const discarded: string[] = [];
+  let storage: StorageMode = "r2+d1";
+  let reason: string | undefined;
+
+  for (const id of pieceIds) {
+    try {
+      await ensureAssetSchema(env.DB);
+      const row = await env.DB.prepare(`SELECT * FROM assets WHERE id = ?1`)
+        .bind(id)
+        .first<AssetRow>();
+      if (!row || row.source !== "harvest") continue;
+      await env.ASSETS.delete(row.r2_key);
+      await env.DB.prepare(`DELETE FROM assets WHERE id = ?1`).bind(id).run();
+      discarded.push(id);
+      storage = "r2+d1";
+    } catch (error) {
+      const mem = memoryGet(id);
+      if (!mem || mem.row.source !== "harvest") {
+        reason = errorMessage(error);
+        continue;
+      }
+      memoryDelete(id);
+      discarded.push(id);
+      storage = "memory";
+      reason = errorMessage(error);
+    }
+  }
+
+  return { discarded, storage, reason };
 }
 
 export async function fetchRemoteImage(url: string): Promise<{
@@ -288,7 +414,8 @@ export class IngestError extends Error {
   }
 }
 
-function defaultTitle(source: "upload" | "url", sourceUrl?: string | null): string {
+function defaultTitle(source: AssetSource, sourceUrl?: string | null): string {
+  if (source === "harvest") return "Harvested piece";
   if (source === "url" && sourceUrl) {
     try {
       const path = new URL(sourceUrl).pathname.split("/").filter(Boolean).pop();

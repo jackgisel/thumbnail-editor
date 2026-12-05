@@ -1,10 +1,10 @@
-import type { AssetRecord, AssetRow } from "./types";
+import type { AssetRecord, AssetRow, AssetSource } from "./types";
 
 export function rowToRecord(row: AssetRow): AssetRecord {
   return {
     id: row.id,
     title: row.title,
-    source: row.source === "url" ? "url" : "upload",
+    source: normalizeSource(row.source),
     sourceUrl: row.source_url,
     r2Key: row.r2_key,
     contentType: row.content_type,
@@ -13,6 +13,10 @@ export function rowToRecord(row: AssetRow): AssetRecord {
     height: row.height,
     tags: parseTags(row.tags),
     createdAt: row.created_at,
+    parentAssetId: row.parent_asset_id ?? null,
+    accepted: row.accepted === null || row.accepted === undefined
+      ? true
+      : Boolean(row.accepted),
     contentUrl: `/api/assets/${row.id}/content`,
   };
 }
@@ -50,4 +54,10 @@ export function normalizeTagList(value: unknown[]): string[] {
     if (out.length >= 24) break;
   }
   return out;
+}
+
+function normalizeSource(value: string): AssetSource {
+  if (value === "url") return "url";
+  if (value === "harvest") return "harvest";
+  return "upload";
 }

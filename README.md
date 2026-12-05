@@ -1,6 +1,6 @@
 # Thumbnail Editor
 
-Lightweight YouTube-style thumbnail editor (1280×720) on Cloudflare Workers + React. Canvas editor shell, **AI assist** (copy / layout / fill) via AI Gateway, and an **asset library** (URL / upload ingest → R2 + D1) with place-on-canvas.
+Lightweight YouTube-style thumbnail editor (1280×720) on Cloudflare Workers + React. Canvas editor shell, **AI assist** (copy / layout / fill) via AI Gateway, an **asset library** (URL / upload ingest → R2 + D1) with place-on-canvas, and **AI asset harvest** (vision detect → crop pieces into the library).
 
 ## Requirements
 
@@ -91,13 +91,29 @@ Right-rail **Asset library** panel:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/assets?q=` | List / search assets (title, tags, source, URL) |
+| `GET /api/assets?q=` | List / search assets (title, tags, source, URL). `includePending=1` includes unreviewed harvest crops; `parent=<id>` filters by source |
 | `GET /api/assets/:id` | Asset metadata |
 | `GET /api/assets/:id/content` | Stream original bytes (used as image layer `src`) |
 | `POST /api/assets/ingest` | JSON `{ url, title?, tags? }` or multipart `file` |
-| `POST /api/assets/harvest` | Stub only — AI crop/harvest is a separate follow-up |
+| `POST /api/assets/harvest` | `{ assetId }` — vision detect + crop pieces (pending until accept) |
+| `POST /api/assets/harvest/accept` | `{ pieceIds }` — keep selected harvest pieces in the library |
+| `POST /api/assets/harvest/discard` | `{ pieceIds }` — delete rejected harvest pieces |
 
-Local fallbacks: if R2 or D1 misbehave during `pnpm dev`, ingest/list use an **in-memory** store for the Worker process (data resets on restart). The UI shows `memory` vs `r2+d1` in the panel.
+### AI asset harvest
+
+1. Ingest a source image (URL or upload)
+2. Click **AI harvest** on that library card
+3. Worker runs vision via **AI Gateway** (Moondream detect, then Llama 3.2 Vision fallback) to find useful subjects
+4. Crops are stored under R2 `harvest/<id>.*` with D1 rows linked by `parent_asset_id` (`accepted=0` until review)
+5. Review panel: select pieces → **Accept** (keeps selected, discards the rest) or **Discard all**
+
+Local fallbacks:
+
+- If Workers AI / AI Gateway is unreachable, harvest uses **geometric crop regions** (center / left / right / upper) so `pnpm dev` still works
+- If R2 or D1 misbehave, ingest/harvest/list use an **in-memory** store for the Worker process (data resets on restart)
+- Crops use Worker-safe PNG inflate + `jpeg-js` encode (optional Cloudflare **Images** binding can trim when added later)
+
+The UI shows `memory` vs `r2+d1` in the panel.
 
 ## Cloudflare setup (for deploy + live AI / assets)
 
@@ -114,9 +130,19 @@ Before a real deploy, configure in `apps/web/wrangler.jsonc`:
 | --- | --- | --- | --- |
 | `AI` | `wrangler.jsonc` → `ai.binding` | Yes (for live AI) | Workers AI binding; all `env.AI.run` calls pass `gateway: { id }` |
 | `AI_GATEWAY_ID` | `wrangler.jsonc` → `vars` or `.dev.vars` | Yes (for live AI) | Gateway id / name in the same account as the Worker |
-| `ASSETS` | R2 binding | Yes (for durable assets) | Originals under `originals/<id>.*`; local workerd emulates R2 |
-| `DB` | D1 binding | Yes (for durable catalog) | `assets` table (title, tags, source, r2_key, …); local SQLite via workerd |
+| `ASSETS` | R2 binding | Yes (for durable assets) | Originals under `originals/<id>.*`; harvest crops under `harvest/<id>.*` |
+| `DB` | D1 binding | Yes (for durable catalog) | `assets` table (+ `parent_asset_id`, `accepted` for harvest); local SQLite via workerd |
 | `CLOUDFLARE_API_TOKEN` | shell env / CI | Optional local | Needed for **live** AI during `pnpm dev` when using remote AI |
+
+### Models used (Workers AI via AI Gateway)
+
+| Feature | Default model id |
+| --- | --- |
+| AI assist (copy / layout / fills) | `@cf/meta/llama-3.1-8b-instruct` |
+| Asset harvest detect | `@cf/moondream/moondream3.1-9B-A2B` (`task: "detect"`) |
+| Asset harvest vision fallback | `@cf/meta/llama-3.2-11b-vision-instruct` |
+
+Moondream / Llama vision may require accepting the model license in the Cloudflare dashboard / first `agree` request (see Workers AI model docs).
 
 Local overrides: copy `apps/web/.dev.vars.example` → `apps/web/.dev.vars`.
 
@@ -146,13 +172,16 @@ To hit AI Gateway for real:
 
 Deployed Workers use the account’s AI binding automatically; keep keys off the client and continue calling only `/api/ai/*`.
 
-### Try the asset library locally
+### Try the asset library + harvest locally
 
 1. `pnpm install && pnpm dev`
 2. Open http://localhost:5173/
 3. In **Asset library**, paste an image URL (or Upload file), optional title/tags → Ingest
-4. Click a library thumbnail to place it on the 1280×720 canvas
-5. Confirm storage mode in the panel (`r2+d1` or `memory` fallback)
+4. Click **AI harvest** on a source card → review cropped pieces → Accept / Discard
+5. Click a library thumbnail to place it on the 1280×720 canvas
+6. Confirm storage mode in the panel (`r2+d1` or `memory` fallback)
+
+Without remote AI, harvest still returns geometric fallback crops so you can exercise the review UI.
 
 ## License
 
