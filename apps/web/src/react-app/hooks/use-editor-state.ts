@@ -3,6 +3,7 @@ import {
   HistoryStack,
   addLayer,
   createEllipseLayer,
+  createPolygonPreset,
   createEmptyDocument,
   createImageLayer,
   createRectLayer,
@@ -17,6 +18,7 @@ import {
   type Document,
   type ImageLayer,
   type Layer,
+  type PolygonPreset,
 } from "@thumbnail-editor/editor-core";
 
 export type CommitOptions = {
@@ -194,15 +196,34 @@ export function useEditorState(options: UseEditorStateOptions = {}) {
 
   const addRect = useCallback(() => insert(createRectLayer()), [insert]);
   const addEllipse = useCallback(() => insert(createEllipseLayer()), [insert]);
+  const addPolygon = useCallback(
+    (preset: PolygonPreset) => insert(createPolygonPreset(preset)),
+    [insert],
+  );
 
   /** Add an image by URL, keeping its aspect ratio. Resolves with the new layer id. */
   const addImage = useCallback(
     async (
       src: string,
-      opts: { name?: string; placement?: ImagePlacement } = {},
+      opts: {
+        name?: string;
+        placement?: ImagePlacement;
+        /** Photo library id, kept on the layer for provenance. */
+        photoId?: string;
+        /** Fractions of the source to show (e.g. a cutout's opaque box). */
+        crop?: { x: number; y: number; width: number; height: number };
+      } = {},
     ): Promise<string> => {
       const placement = opts.placement ?? "fit";
-      const size = await getImageSize(src);
+      const natural = await getImageSize(src);
+      const size =
+        natural && opts.crop
+          ? { width: natural.width * opts.crop.width, height: natural.height * opts.crop.height }
+          : natural;
+      const extra = {
+        ...(opts.photoId ? { photoId: opts.photoId } : {}),
+        ...(opts.crop ? { crop: opts.crop } : {}),
+      };
       const doc = snapRef.current.document;
       const CANVAS_BOUNDS = { x: 0, y: 0, width: doc.width, height: doc.height };
       let layer: ImageLayer;
@@ -214,12 +235,14 @@ export function useEditorState(options: UseEditorStateOptions = {}) {
           name: opts.name ?? "Image",
           ...roundRect(box),
           fit: "cover",
+          ...extra,
         });
       } else if (placement === "background") {
         layer = createImageLayer(src, {
           name: opts.name ? `${opts.name} (background)` : "Background",
           ...CANVAS_BOUNDS,
           fit: "cover",
+          ...extra,
         });
       } else {
         layer = createImageLayer(src, {
@@ -319,6 +342,7 @@ export function useEditorState(options: UseEditorStateOptions = {}) {
     addText,
     addRect,
     addEllipse,
+    addPolygon,
     addImage,
     addImageFromFile,
     deleteSelected,

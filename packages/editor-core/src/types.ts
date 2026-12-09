@@ -17,10 +17,69 @@ export const FONT_FAMILIES = [
   "Oswald",
   "Poppins",
   "Inter",
+  "Barlow Condensed",
+  "League Gothic",
+  "Roboto Condensed",
+  "Permanent Marker",
 ] as const;
 export const DEFAULT_FONT_FAMILY = "DM Sans";
 
-export type LayerType = "image" | "text" | "rect" | "ellipse";
+export type LayerType = "image" | "text" | "rect" | "ellipse" | "polygon";
+
+/** Canvas globalCompositeOperation blend modes a layer may use. Default "normal". */
+export const BLEND_MODES = [
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "color",
+  "luminosity",
+] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+
+/**
+ * Drop shadow or glow that follows the layer's drawn pixels (the alpha edge
+ * of a cutout, the glyphs of text, the outline of a shape). A glow is a
+ * shadow with zero offset and a bright color.
+ */
+export interface Shadow {
+  color: string;
+  blur: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+/** Outline that follows the alpha edge: the white "sticker" border on cutouts. */
+export interface Outline {
+  color: string;
+  /** px, drawn outside the pixels. */
+  width: number;
+}
+
+export interface GradientStop {
+  /** 0–1 along the gradient. */
+  offset: number;
+  color: string;
+}
+
+/**
+ * Fill gradient for shapes. Linear runs across the layer box at `angle`
+ * degrees (0 = left→right, 90 = top→bottom). Radial runs from the box center
+ * (stop 0) to the farthest corner (stop 1); on an ellipse layer stop 1 is
+ * the ellipse edge.
+ */
+export interface Gradient {
+  type: "linear" | "radial";
+  angle?: number;
+  stops: GradientStop[];
+}
 
 export interface BaseLayer {
   id: string;
@@ -37,6 +96,8 @@ export interface BaseLayer {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  /** How the layer composites onto the layers below. Default "normal". */
+  blendMode?: BlendMode;
 }
 
 export type ImageFit = "cover" | "contain" | "stretch";
@@ -54,6 +115,41 @@ export interface ImageFilter {
   brightness?: number;
   contrast?: number;
   saturation?: number;
+  /** 0–1, 1 = black and white. */
+  grayscale?: number;
+  /** px of gaussian blur, 0–100. */
+  blur?: number;
+  /** Degrees, -180–180. */
+  hueRotate?: number;
+}
+
+/**
+ * Color treatment applied after `filter`.
+ * - "tint": blend `color` over the image by `amount` (0–1), keeping luminance.
+ * - "duotone": map dark tones to `shadowColor` and light tones to `color`
+ *   (the red/black poster look). `amount` mixes it with the original.
+ */
+export interface ImageTint {
+  mode: "tint" | "duotone";
+  color: string;
+  shadowColor?: string;
+  amount: number;
+}
+
+/**
+ * Clip an image to a shape inside its box. Points are fractions (0–1) of the
+ * layer box. `stroke` draws a border along the mask edge (the white ring
+ * around a circular inset photo).
+ */
+export interface ImageMask {
+  shape: "ellipse" | "rect" | "polygon";
+  /** Corner radius in px for "rect". */
+  radius?: number;
+  /** Polygon vertices as [x, y] fractions of the box, at least 3. */
+  points?: [number, number][];
+  /** Soft edge in px, 0 = hard. */
+  feather?: number;
+  stroke?: Outline;
 }
 
 export interface ImageLayer extends BaseLayer {
@@ -65,13 +161,28 @@ export interface ImageLayer extends BaseLayer {
   filter?: ImageFilter;
   /** "reference" = tracing/inspiration overlay, never exported. */
   role?: "reference";
+  /** Mirror horizontally (e.g. turn a face toward the text). */
+  flipX?: boolean;
+  tint?: ImageTint;
+  /** Darken the image edges, 0–1. */
+  vignette?: number;
+  mask?: ImageMask;
+  /** Sticker border following the alpha edge (use on cutouts). */
+  outline?: Outline;
+  /** Drop shadow or glow following the alpha edge. */
+  shadow?: Shadow;
+  /** Photo library id this image came from, for provenance. */
+  photoId?: string;
 }
 
-export interface TextShadow {
-  color: string;
-  blur: number;
-  offsetX: number;
-  offsetY: number;
+export type TextShadow = Shadow;
+
+/** Recolor occurrences of a word or phrase inside a text layer. */
+export interface TextHighlight {
+  /** Matched case-insensitively on word boundaries, e.g. "LOTUS" or "idiot.". */
+  text: string;
+  fill: string;
+  stroke?: string;
 }
 
 export interface TextBackground {
@@ -97,6 +208,12 @@ export interface TextLayer extends BaseLayer {
   shadow?: TextShadow;
   /** Pill/box drawn behind the text block. */
   background?: TextBackground;
+  /** Extra px between letters (negative tightens). Default 0. */
+  letterSpacing?: number;
+  /** Per-word colors. */
+  highlights?: TextHighlight[];
+  /** Shrink fontSize (never grow) until the text fits the box. Default false. */
+  autoFit?: boolean;
 }
 
 export interface ShapeLayer extends BaseLayer {
@@ -106,9 +223,27 @@ export interface ShapeLayer extends BaseLayer {
   strokeWidth: number;
   /** Corner radius for rects. Default 0. */
   radius?: number;
+  /** Overrides `fill` when set. */
+  gradient?: Gradient;
+  shadow?: Shadow;
 }
 
-export type Layer = ImageLayer | TextLayer | ShapeLayer;
+/**
+ * Closed polygon: triangles, arrows, slanted dividers, burst shapes.
+ * Points are [x, y] fractions (0–1) of the layer box, so resizing the box
+ * scales the shape.
+ */
+export interface PolygonLayer extends BaseLayer {
+  type: "polygon";
+  points: [number, number][];
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  gradient?: Gradient;
+  shadow?: Shadow;
+}
+
+export type Layer = ImageLayer | TextLayer | ShapeLayer | PolygonLayer;
 
 export interface Document {
   width: number;
@@ -147,4 +282,10 @@ export const LIMITS = {
   shadowBlur: { min: 0, max: 200 },
   padding: { min: 0, max: 400 },
   filter: { min: 0, max: 3 },
+  unit: { min: 0, max: 1 },
+  blur: { min: 0, max: 100 },
+  hue: { min: -180, max: 180 },
+  outline: { min: 0, max: 80 },
+  feather: { min: 0, max: 200 },
+  letterSpacing: { min: -50, max: 200 },
 } as const;

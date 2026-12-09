@@ -2,6 +2,15 @@ import type {
   AnalysisStatus,
   ApiError as ApiErrorBody,
   LibraryStats,
+  Photo,
+  PhotoBox,
+  PhotoImportRequest,
+  PhotoList,
+  PhotoPatch,
+  PhotoUploadResult,
+  WebPhoto,
+  WebPhotoList,
+  WebPhotoProvider,
   Project,
   ProjectInput,
   ProjectSummary,
@@ -15,6 +24,15 @@ import type {
 export type {
   AnalysisStatus,
   LibraryStats,
+  Photo,
+  PhotoBox,
+  PhotoImportRequest,
+  PhotoList,
+  PhotoPatch,
+  PhotoUploadResult,
+  WebPhoto,
+  WebPhotoList,
+  WebPhotoProvider,
   Project,
   ProjectInput,
   ProjectSummary,
@@ -125,6 +143,29 @@ export type UploadMeta = {
   videoTitle?: string;
   channel?: string;
   notes?: string;
+};
+
+export type PhotoQuery = {
+  q?: string;
+  tag?: string;
+  favorite?: boolean;
+  /** Only photos that already have a background-removed cutout. */
+  hasCutout?: boolean;
+  cursor?: string | null;
+  limit?: number;
+};
+
+export type PhotoUploadMeta = {
+  preview?: Blob;
+  width?: number;
+  height?: number;
+  colors?: string[];
+  title?: string;
+  tags?: string[];
+  sourceUrl?: string;
+  sourcePage?: string;
+  license?: string;
+  attribution?: string;
 };
 
 /** XHR upload so we get progress events (fetch has no upload progress). */
@@ -272,6 +313,59 @@ export const api = {
         body: png,
         headers: { "Content-Type": "image/png" },
       }),
+  },
+
+  photos: {
+    /** Search/browse the photo library (q is full text; cutout: only photos with a cutout). */
+    search: (query: PhotoQuery = {}, signal?: AbortSignal) =>
+      request<PhotoList>(
+        `/api/photos${qs({
+          q: query.q?.trim(),
+          tag: query.tag,
+          favorite: query.favorite ? 1 : undefined,
+          cutout: query.hasCutout ? 1 : undefined,
+          cursor: query.cursor,
+          limit: query.limit,
+        })}`,
+        { signal },
+      ),
+    get: (id: string, signal?: AbortSignal) => request<Photo>(`/api/photos/${encodeURIComponent(id)}`, { signal }),
+    tags: () => request<TagCount[]>("/api/photos/tags"),
+    patch: (id: string, patch: PhotoPatch) =>
+      request<Photo>(`/api/photos/${encodeURIComponent(id)}`, { method: "PATCH", json: patch }),
+    remove: (id: string) => request<{ ok: true }>(`/api/photos/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    analyze: (id: string) => request<Photo>(`/api/photos/${encodeURIComponent(id)}/analyze`, { method: "POST" }),
+    upload: (file: File, meta: PhotoUploadMeta = {}, onProgress?: (fraction: number) => void, signal?: AbortSignal) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      if (meta.preview) form.append("preview", meta.preview, "preview.webp");
+      if (meta.width) form.append("width", String(meta.width));
+      if (meta.height) form.append("height", String(meta.height));
+      if (meta.colors?.length) form.append("colors", JSON.stringify(meta.colors));
+      if (meta.title) form.append("title", meta.title);
+      if (meta.tags?.length) form.append("tags", JSON.stringify(meta.tags));
+      if (meta.sourceUrl) form.append("source_url", meta.sourceUrl);
+      if (meta.sourcePage) form.append("source_page", meta.sourcePage);
+      if (meta.license) form.append("license", meta.license);
+      if (meta.attribution) form.append("attribution", meta.attribution);
+      return uploadWithProgress<PhotoUploadResult>("/api/photos", form, onProgress, signal);
+    },
+    /** The Worker downloads the image (public http/https URLs only). */
+    import: (req: PhotoImportRequest) => request<PhotoUploadResult>("/api/photos/import", { method: "POST", json: req }),
+    /** Store a background-removed PNG (same pixel size as the original) and its opaque box. */
+    putCutout: (id: string, png: Blob, box: PhotoBox) => {
+      const form = new FormData();
+      form.append("file", png, "cutout.png");
+      form.append("box", JSON.stringify(box));
+      return request<Photo>(`/api/photos/${encodeURIComponent(id)}/cutout`, { method: "PUT", body: form });
+    },
+    removeCutout: (id: string) =>
+      request<Photo>(`/api/photos/${encodeURIComponent(id)}/cutout`, { method: "DELETE" }),
+  },
+
+  webPhotos: {
+    search: (q: string, provider: WebPhotoProvider = "openverse", page = 1, signal?: AbortSignal) =>
+      request<WebPhotoList>(`/api/web-photos${qs({ q: q.trim(), provider, page })}`, { signal }),
   },
 
   uploads: {

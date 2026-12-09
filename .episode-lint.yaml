@@ -1,0 +1,19 @@
+# Per-project episode-lint config. The global rules (private info, secrets, banned AI
+# phrasing in script/VO/description/caption files) live in studio-kit/lint/rules.yaml
+# and always apply. Add this repo's own rules below.
+#
+# exclude:            # globs skipped for every rule
+#   - 'vendor/**'
+# disable: [ai-curly-quote]
+# severity:
+#   ai-em-dash: block
+# path_groups:
+#   prose:            # extra script/VO/description/caption globs for this repo
+#     - 'scripts/**/*.md'
+# rules:
+#   - id: my-rule
+#     severity: block
+#     paths: '@prose'
+#     words: ['some banned phrase']
+#     message: 'why it is banned'
+rules: []

@@ -1,12 +1,21 @@
 import { useId, type Ref } from "react";
 import { AlignCenter, AlignLeft, AlignRight, RotateCcw } from "lucide-react";
 import {
+  BLEND_MODES,
   FONT_FAMILIES,
   LIMITS,
+  POLYGON_PRESET_LABELS,
+  POLYGON_PRESETS,
   normalizeAngle,
+  polygonPresetPoints,
+  type BlendMode,
   type ImageFit,
   type ImageLayer,
+  type ImageMask,
+  type ImageTint,
   type Layer,
+  type PolygonLayer,
+  type PolygonPreset,
   type ShapeLayer,
   type TextLayer,
 } from "@thumbnail-editor/editor-core";
@@ -22,6 +31,7 @@ import {
   SliderField,
   Toggle,
 } from "./fields";
+import { GradientFields, HighlightsEditor, ShadowFields } from "./effect-fields";
 
 export type PatchOptions = { coalesceKey?: string };
 
@@ -39,7 +49,25 @@ const TYPE_LABEL: Record<Layer["type"], string> = {
   rect: "Rectangle",
   ellipse: "Ellipse",
   image: "Image",
+  polygon: "Polygon",
 };
+
+const BLEND_LABELS: Record<BlendMode, string> = {
+  normal: "Normal",
+  multiply: "Multiply (darken)",
+  screen: "Screen (lighten, glows)",
+  overlay: "Overlay",
+  darken: "Darken",
+  lighten: "Lighten",
+  "color-dodge": "Color dodge",
+  "color-burn": "Color burn",
+  "hard-light": "Hard light",
+  "soft-light": "Soft light",
+  difference: "Difference",
+  color: "Color",
+  luminosity: "Luminosity",
+};
+const BLEND_OPTIONS = BLEND_MODES.map((m) => ({ value: m, label: BLEND_LABELS[m] }));
 
 export function PropertiesPanel({
   layer,
@@ -118,12 +146,18 @@ export function PropertiesPanel({
                   onChange={(pct) => set("opacity")({ opacity: pct / 100 })}
                 />
               </div>
+              <SelectField
+                label="Blend mode"
+                value={layer.blendMode ?? "normal"}
+                options={BLEND_OPTIONS}
+                onChange={(mode) => onChange({ blendMode: mode === "normal" ? undefined : mode })}
+              />
             </Section>
 
             {layer.type === "text" && (
               <TextSection layer={layer} onChange={onChange} textInputRef={textInputRef} />
             )}
-            {(layer.type === "rect" || layer.type === "ellipse") && (
+            {(layer.type === "rect" || layer.type === "ellipse" || layer.type === "polygon") && (
               <ShapeSection layer={layer} onChange={onChange} />
             )}
             {layer.type === "image" && <ImageSection layer={layer} onChange={onChange} />}
@@ -237,7 +271,29 @@ function TextSection({
             </div>
           </div>
         </div>
+        <NumberField
+          label="Letter spacing"
+          value={layer.letterSpacing ?? 0}
+          min={LIMITS.letterSpacing.min}
+          max={LIMITS.letterSpacing.max}
+          suffix="px"
+          onChange={(letterSpacing) =>
+            set("letterSpacing")({ letterSpacing: letterSpacing === 0 ? undefined : letterSpacing })
+          }
+        />
         <ColorField label="Fill" value={layer.fill} onChange={(fill) => set("fill")({ fill })} />
+        <Toggle
+          label="Shrink to fit box"
+          checked={!!layer.autoFit}
+          onChange={(on) => onChange({ autoFit: on ? true : undefined } as Partial<Layer>)}
+        />
+      </Section>
+
+      <Section title="Colored words">
+        <HighlightsEditor
+          highlights={layer.highlights ?? []}
+          onChange={(highlights, key) => set(key)({ highlights })}
+        />
       </Section>
 
       <Section title="Outline">
@@ -340,38 +396,75 @@ function TextSection({
   );
 }
 
-function ShapeSection({ layer, onChange }: SectionProps<ShapeLayer>) {
-  const set = (key: string) => (patch: Partial<ShapeLayer>) =>
+function presetOf(points: [number, number][]): PolygonPreset | "custom" {
+  const key = JSON.stringify(points);
+  const match = (Object.keys(POLYGON_PRESETS) as PolygonPreset[]).find(
+    (p) => JSON.stringify(POLYGON_PRESETS[p]) === key,
+  );
+  return match ?? "custom";
+}
+
+function ShapeSection({ layer, onChange }: SectionProps<ShapeLayer | PolygonLayer>) {
+  const set = (key: string) => (patch: Partial<ShapeLayer | PolygonLayer>) =>
     onChange(patch as Partial<Layer>, { coalesceKey: key });
+  const preset = layer.type === "polygon" ? presetOf(layer.points) : null;
   return (
-    <Section title="Shape">
-      <ColorField label="Fill" value={layer.fill} onChange={(fill) => set("fill")({ fill })} />
-      <div className="grid grid-cols-[1fr_5.5rem] gap-2">
-        <ColorField
-          label="Stroke"
-          value={layer.stroke}
-          onChange={(stroke) =>
-            set("stroke")({ stroke, strokeWidth: layer.strokeWidth || 4 })
-          }
+    <>
+      <Section title="Shape">
+        {layer.type === "polygon" && preset && (
+          <SelectField
+            label="Shape"
+            value={preset}
+            options={[
+              ...(Object.keys(POLYGON_PRESET_LABELS) as PolygonPreset[]).map((p) => ({
+                value: p as PolygonPreset | "custom",
+                label: POLYGON_PRESET_LABELS[p],
+              })),
+              ...(preset === "custom" ? [{ value: "custom" as const, label: "Custom points" }] : []),
+            ]}
+            onChange={(p) => {
+              if (p !== "custom") onChange({ points: polygonPresetPoints(p) } as Partial<Layer>);
+            }}
+          />
+        )}
+        <GradientFields
+          fill={layer.fill}
+          gradient={layer.gradient}
+          onChange={(gradient, key) => set(key)({ gradient })}
         />
-        <NumberField
-          label="Width"
-          value={layer.strokeWidth}
-          min={LIMITS.strokeWidth.min}
-          max={LIMITS.strokeWidth.max}
-          onChange={(strokeWidth) => set("strokeWidth")({ strokeWidth })}
-        />
-      </div>
-      {layer.type === "rect" && (
-        <NumberField
-          label="Corner radius"
-          value={layer.radius ?? 0}
-          min={LIMITS.radius.min}
-          max={LIMITS.radius.max}
-          onChange={(radius) => set("radius")({ radius })}
-        />
-      )}
-    </Section>
+        {!layer.gradient && (
+          <ColorField label="Fill" value={layer.fill} onChange={(fill) => set("fill")({ fill })} />
+        )}
+        <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+          <ColorField
+            label="Stroke"
+            value={layer.stroke}
+            onChange={(stroke) =>
+              set("stroke")({ stroke, strokeWidth: layer.strokeWidth || 4 })
+            }
+          />
+          <NumberField
+            label="Width"
+            value={layer.strokeWidth}
+            min={LIMITS.strokeWidth.min}
+            max={LIMITS.strokeWidth.max}
+            onChange={(strokeWidth) => set("strokeWidth")({ strokeWidth })}
+          />
+        </div>
+        {layer.type === "rect" && (
+          <NumberField
+            label="Corner radius"
+            value={layer.radius ?? 0}
+            min={LIMITS.radius.min}
+            max={LIMITS.radius.max}
+            onChange={(radius) => set("radius")({ radius })}
+          />
+        )}
+      </Section>
+      <Section title="Effects">
+        <ShadowFields shadow={layer.shadow} onChange={(shadow, key) => set(key)({ shadow })} />
+      </Section>
+    </>
   );
 }
 
@@ -381,13 +474,26 @@ const FIT_OPTIONS: { value: ImageFit; label: string }[] = [
   { value: "stretch", label: "Stretch" },
 ];
 
+type MaskChoice = "none" | "ellipse" | "rect" | "slant";
+const SLANT_POINTS: [number, number][] = [
+  [0, 0],
+  [1, 0],
+  [0.8, 1],
+  [0, 1],
+];
+
 function ImageSection({ layer, onChange }: SectionProps<ImageLayer>) {
   const set = (key: string) => (patch: Partial<ImageLayer>) =>
     onChange(patch as Partial<Layer>, { coalesceKey: key });
   const filter = layer.filter ?? {};
   const crop = layer.crop ?? { x: 0, y: 0, width: 1, height: 1 };
   const filtered =
-    (filter.brightness ?? 1) !== 1 || (filter.contrast ?? 1) !== 1 || (filter.saturation ?? 1) !== 1;
+    (filter.brightness ?? 1) !== 1 ||
+    (filter.contrast ?? 1) !== 1 ||
+    (filter.saturation ?? 1) !== 1 ||
+    (filter.grayscale ?? 0) !== 0 ||
+    (filter.blur ?? 0) !== 0 ||
+    (filter.hueRotate ?? 0) !== 0;
   const cropped = !!layer.crop;
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const setCrop = (key: keyof typeof crop, percent: number) => {
@@ -399,6 +505,13 @@ function ImageSection({ layer, onChange }: SectionProps<ImageLayer>) {
     set(`crop.${key}`)({ crop: next });
   };
 
+  const tint = layer.tint;
+  const setTint = (patch: Partial<ImageTint>, key: string) => set(key)({ tint: tint ? { ...tint, ...patch } : undefined });
+  const mask = layer.mask;
+  const maskChoice: MaskChoice = !mask ? "none" : mask.shape === "polygon" ? "slant" : mask.shape;
+  const setMask = (patch: Partial<ImageMask>, key: string) => set(key)({ mask: mask ? { ...mask, ...patch } : undefined });
+  const outline = layer.outline;
+
   return (
     <>
       <Section title="Image">
@@ -409,10 +522,118 @@ function ImageSection({ layer, onChange }: SectionProps<ImageLayer>) {
           onChange={(fit) => onChange({ fit } as Partial<Layer>)}
         />
         <Toggle
+          label="Flip horizontally"
+          checked={!!layer.flipX}
+          onChange={(on) => onChange({ flipX: on ? true : undefined } as Partial<Layer>)}
+        />
+        <Toggle
           label="Reference overlay"
           description="Shown while editing, left out of the export."
           checked={layer.role === "reference"}
           onChange={(on) => onChange({ role: on ? "reference" : undefined } as Partial<Layer>)}
+        />
+      </Section>
+
+      <Section
+        title="Cutout"
+        action={
+          outline || layer.shadow ? (
+            <ResetButton
+              label="Reset cutout"
+              onClick={() => onChange({ outline: undefined, shadow: undefined } as Partial<Layer>)}
+            />
+          ) : null
+        }
+      >
+        <Toggle
+          label="Sticker outline"
+          checked={!!outline}
+          onChange={(on) =>
+            onChange({ outline: on ? { color: "#ffffff", width: 12 } : undefined } as Partial<Layer>)
+          }
+        />
+        {outline && (
+          <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+            <ColorField
+              label="Outline color"
+              value={outline.color}
+              onChange={(color) => set("outline.color")({ outline: { ...outline, color } })}
+            />
+            <NumberField
+              label="Width"
+              value={outline.width}
+              min={LIMITS.outline.min}
+              max={LIMITS.outline.max}
+              onChange={(width) => set("outline.width")({ outline: { ...outline, width } })}
+            />
+          </div>
+        )}
+        <ShadowFields shadow={layer.shadow} onChange={(shadow, key) => set(key)({ shadow })} />
+      </Section>
+
+      <Section
+        title="Color"
+        action={
+          tint || layer.vignette ? (
+            <ResetButton
+              label="Reset color"
+              onClick={() => onChange({ tint: undefined, vignette: undefined } as Partial<Layer>)}
+            />
+          ) : null
+        }
+      >
+        <SelectField
+          label="Color treatment"
+          value={tint?.mode ?? "none"}
+          options={[
+            { value: "none", label: "None" },
+            { value: "tint", label: "Tint (wash of one color)" },
+            { value: "duotone", label: "Duotone (two-color poster)" },
+          ]}
+          onChange={(mode) =>
+            onChange({
+              tint:
+                mode === "none"
+                  ? undefined
+                  : mode === "duotone"
+                    ? { mode, color: tint?.color ?? "#ff2a2a", shadowColor: tint?.shadowColor ?? "#140000", amount: tint?.amount ?? 1 }
+                    : { mode, color: tint?.color ?? "#ef4444", amount: tint?.amount ?? 0.5 },
+            } as Partial<Layer>)
+          }
+        />
+        {tint && (
+          <>
+            <ColorField
+              label={tint.mode === "duotone" ? "Highlight color" : "Tint color"}
+              value={tint.color}
+              onChange={(color) => setTint({ color }, "tint.color")}
+            />
+            {tint.mode === "duotone" && (
+              <ColorField
+                label="Shadow color"
+                value={tint.shadowColor ?? "#000000"}
+                onChange={(shadowColor) => setTint({ shadowColor }, "tint.shadowColor")}
+              />
+            )}
+            <SliderField
+              label="Strength"
+              value={tint.amount}
+              min={0}
+              max={1}
+              step={0.01}
+              format={pct}
+              onChange={(amount) => setTint({ amount }, "tint.amount")}
+            />
+          </>
+        )}
+        <SliderField
+          label="Vignette"
+          value={layer.vignette ?? 0}
+          min={0}
+          max={1}
+          step={0.01}
+          format={pct}
+          onChange={(vignette) => set("vignette")({ vignette: vignette === 0 ? undefined : vignette })}
         />
       </Section>
 
@@ -451,6 +672,108 @@ function ImageSection({ layer, onChange }: SectionProps<ImageLayer>) {
           format={pct}
           onChange={(saturation) => set("filter.saturation")({ filter: { ...filter, saturation } })}
         />
+        <SliderField
+          label="Black and white"
+          value={filter.grayscale ?? 0}
+          min={0}
+          max={1}
+          step={0.01}
+          format={pct}
+          onChange={(grayscale) => set("filter.grayscale")({ filter: { ...filter, grayscale } })}
+        />
+        <SliderField
+          label="Blur"
+          value={filter.blur ?? 0}
+          min={0}
+          max={40}
+          step={0.5}
+          format={(v) => `${v} px`}
+          onChange={(blur) => set("filter.blur")({ filter: { ...filter, blur } })}
+        />
+        <SliderField
+          label="Hue shift"
+          value={filter.hueRotate ?? 0}
+          min={LIMITS.hue.min}
+          max={LIMITS.hue.max}
+          step={1}
+          format={(v) => `${v}°`}
+          onChange={(hueRotate) => set("filter.hueRotate")({ filter: { ...filter, hueRotate } })}
+        />
+      </Section>
+
+      <Section title="Mask">
+        <SelectField
+          label="Shape"
+          value={maskChoice}
+          options={[
+            { value: "none", label: "None" },
+            { value: "ellipse", label: "Circle / ellipse" },
+            { value: "rect", label: "Rounded rectangle" },
+            { value: "slant", label: "Slanted edge (split panel)" },
+          ]}
+          onChange={(choice) => {
+            const keep = { feather: mask?.feather, stroke: mask?.stroke };
+            const next: ImageMask | undefined =
+              choice === "none"
+                ? undefined
+                : choice === "slant"
+                  ? { shape: "polygon", points: mask?.points ?? SLANT_POINTS, ...keep }
+                  : choice === "rect"
+                    ? { shape: "rect", radius: mask?.radius ?? 24, ...keep }
+                    : { shape: "ellipse", ...keep };
+            if (next) {
+              if (next.feather === undefined) delete next.feather;
+              if (next.stroke === undefined) delete next.stroke;
+            }
+            onChange({ mask: next } as Partial<Layer>);
+          }}
+        />
+        {mask && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {mask.shape === "rect" && (
+                <NumberField
+                  label="Corner radius"
+                  value={mask.radius ?? 0}
+                  min={LIMITS.radius.min}
+                  max={LIMITS.radius.max}
+                  onChange={(radius) => setMask({ radius }, "mask.radius")}
+                />
+              )}
+              <NumberField
+                label="Soft edge"
+                value={mask.feather ?? 0}
+                min={LIMITS.feather.min}
+                max={LIMITS.feather.max}
+                suffix="px"
+                onChange={(feather) => setMask({ feather: feather || undefined }, "mask.feather")}
+              />
+            </div>
+            <Toggle
+              label="Ring around the edge"
+              checked={!!mask.stroke}
+              onChange={(on) =>
+                setMask({ stroke: on ? { color: "#ffffff", width: 8 } : undefined }, "mask.stroke")
+              }
+            />
+            {mask.stroke && (
+              <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+                <ColorField
+                  label="Ring color"
+                  value={mask.stroke.color}
+                  onChange={(color) => setMask({ stroke: { ...mask.stroke!, color } }, "mask.stroke.color")}
+                />
+                <NumberField
+                  label="Width"
+                  value={mask.stroke.width}
+                  min={LIMITS.strokeWidth.min}
+                  max={LIMITS.strokeWidth.max}
+                  onChange={(width) => setMask({ stroke: { ...mask.stroke!, width } }, "mask.stroke.width")}
+                />
+              </div>
+            )}
+          </>
+        )}
       </Section>
 
       <Section
@@ -477,7 +800,7 @@ function ResetButton({ label, onClick }: { label: string; onClick: () => void })
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+      className="flex min-h-6 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
     >
       <RotateCcw className="h-3 w-3" aria-hidden="true" />
       {label}

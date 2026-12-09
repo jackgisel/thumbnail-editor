@@ -65,12 +65,58 @@ export function pointInLayer(layer: Layer, x: number, y: number): boolean {
     const ny = (p.y - (layer.y + ry)) / ry;
     return nx * nx + ny * ny <= 1;
   }
+  if (layer.type === "polygon") {
+    if (layer.width <= 0 || layer.height <= 0) return false;
+    const u = (p.x - layer.x) / layer.width;
+    const v = (p.y - layer.y) / layer.height;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+    // Allow a few px of slack around thin shapes (slashes, pointers) by also
+    // accepting points near an edge.
+    if (pointInPolygon(layer.points, u, v)) return true;
+    const strokePad = Math.max(4, layer.strokeWidth / 2);
+    return distanceToPolygonEdge(layer.points, p.x - layer.x, p.y - layer.y, layer.width, layer.height) <= strokePad;
+  }
   return (
     p.x >= layer.x &&
     p.x <= layer.x + layer.width &&
     p.y >= layer.y &&
     p.y <= layer.y + layer.height
   );
+}
+
+/** Even-odd point-in-polygon test. `points` and (x, y) share one coordinate space. */
+export function pointInPolygon(points: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Distance in px from (x, y) (box-local px) to the nearest polygon edge. */
+function distanceToPolygonEdge(
+  points: readonly (readonly [number, number])[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): number {
+  let best = Infinity;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const ax = points[j][0] * width;
+    const ay = points[j][1] * height;
+    const bx = points[i][0] * width;
+    const by = points[i][1] * height;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+    const d = Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 function isReference(layer: Layer): boolean {
