@@ -158,7 +158,7 @@ export function SliderField({
         value={value}
         aria-valuetext={format(value)}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-5 w-full cursor-pointer accent-sky-400"
+        className="h-6 w-full cursor-pointer accent-sky-400"
       />
     </div>
   );

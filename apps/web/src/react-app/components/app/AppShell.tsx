@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FolderKanban, Images, LogOut } from "lucide-react";
+import { Camera, FolderKanban, Images, LogOut, Sparkles } from "lucide-react";
 import { Link, useLocation } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { useAuth, useLibrary } from "./AppState";
@@ -15,7 +15,7 @@ function NavLink({ item, active, compact }: { item: NavItem; active: boolean; co
       className={cn(
         "group grid items-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60",
         compact
-          ? "h-10 grid-cols-[1.25rem_auto_auto] gap-2 px-3"
+          ? "h-10 min-w-11 justify-center px-3 sm:grid-cols-[1.25rem_auto_auto] sm:gap-2"
           : "h-9 grid-cols-[1.25rem_1fr_2.5rem] gap-2 px-2",
         active
           ? "bg-slate-800 text-slate-50"
@@ -23,7 +23,7 @@ function NavLink({ item, active, compact }: { item: NavItem; active: boolean; co
       )}
     >
       <Icon className={cn("h-4 w-4 justify-self-center", active && "text-sky-300")} aria-hidden />
-      <span>{item.label}</span>
+      <span className={compact ? "sr-only sm:not-sr-only" : undefined}>{item.label}</span>
       {item.count !== undefined ? (
         <span className="justify-self-end font-mono text-[11px] tabular-nums text-slate-500">
           {item.count.toLocaleString()}
@@ -63,7 +63,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const items: NavItem[] = [
     { to: "/library", label: "Library", icon: Images, count: stats?.total },
+    { to: "/photos", label: "Photos", icon: Camera },
     { to: "/projects", label: "Projects", icon: FolderKanban, count: stats?.projects },
+    { to: "/generate", label: "Generate", icon: Sparkles },
   ];
   const isActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
 

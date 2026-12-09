@@ -8,6 +8,18 @@
   --color-panel-edge: #1e293b;
   --color-accent: #38bdf8;
   --color-warm: #f97316;
+  /* Semantic roles mapped onto the existing slate/sky palette (same look). */
+  --color-background: #020617;
+  --color-card: #0b1220;
+  --color-foreground: #f1f5f9;
+  --color-muted-foreground: #94a3b8;
+  --color-border: #334155;
+  --color-primary: #0ea5e9;
+  --color-primary-foreground: #020617;
+  --color-ring: #38bdf8;
+  --color-destructive: #fda4af;
+  --color-success: #6ee7b7;
+  --color-warning: #fcd34d;
 }
 
 * {

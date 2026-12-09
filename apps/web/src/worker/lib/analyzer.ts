@@ -2,6 +2,7 @@ import type { AnalysisJob, ThumbnailAnalysis } from "../../shared/api";
 import { VISION_MODEL, errorMessage, isTransientAiError, responseOf, responseToObject, withGateway } from "./ai";
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_SYSTEM_PROMPT, ANALYSIS_USER_PROMPT, normalizeAnalysis } from "./analysis";
 import { toBase64 } from "./images";
+import { PermanentPhotoError, analyzePhoto } from "./photo-analysis";
 import { getThumbnailRow } from "./thumbnails-repo";
 import { stringList, type ThumbnailRow } from "./rows";
 
@@ -110,32 +111,50 @@ export async function analyzeThumbnail(env: Env, id: string): Promise<"ready" | 
   return "ready";
 }
 
-async function markFailed(env: Env, id: string, error: string): Promise<void> {
-  await env.DB.prepare("UPDATE thumbnails SET status = 'failed', error = ? WHERE id = ?").bind(error.slice(0, 500), id).run();
+export type AnalysisTarget = { kind: "thumbnail" | "photo"; id: string };
+
+/** Which record a queue message is about; null for malformed messages. */
+export function routeJob(body: unknown): AnalysisTarget | null {
+  if (!body || typeof body !== "object") return null;
+  const job = body as AnalysisJob;
+  if (typeof job.thumbnailId === "string" && job.thumbnailId) return { kind: "thumbnail", id: job.thumbnailId };
+  if (typeof job.photoId === "string" && job.photoId) return { kind: "photo", id: job.photoId };
+  return null;
+}
+
+const TABLE: Record<AnalysisTarget["kind"], "thumbnails" | "photos"> = { thumbnail: "thumbnails", photo: "photos" };
+
+async function markFailed(env: Env, target: AnalysisTarget, error: string): Promise<void> {
+  await env.DB.prepare(`UPDATE ${TABLE[target.kind]} SET status = 'failed', error = ? WHERE id = ?`)
+    .bind(error.slice(0, 500), target.id)
+    .run();
 }
 
 async function handleMessage(env: Env, message: Message<AnalysisJob>): Promise<void> {
-  const id = message.body?.thumbnailId;
-  if (typeof id !== "string") {
+  const target = routeJob(message.body);
+  if (!target) {
     message.ack();
     return;
   }
+  const { id } = target;
   try {
-    await analyzeThumbnail(env, id);
+    if (target.kind === "photo") await analyzePhoto(env, id);
+    else await analyzeThumbnail(env, id);
     message.ack();
   } catch (err) {
     const msg = errorMessage(err);
-    const transient = !(err instanceof PermanentAnalysisError) && isTransientAiError(err);
+    const permanent = err instanceof PermanentAnalysisError || err instanceof PermanentPhotoError;
+    const transient = !permanent && isTransientAiError(err);
     if (transient && message.attempts < MAX_ATTEMPTS) {
-      console.warn(`analysis ${id} attempt ${message.attempts} failed (transient), retrying:`, msg);
-      await env.DB.prepare("UPDATE thumbnails SET status = 'pending', error = ? WHERE id = ?")
+      console.warn(`${target.kind} analysis ${id} attempt ${message.attempts} failed (transient), retrying:`, msg);
+      await env.DB.prepare(`UPDATE ${TABLE[target.kind]} SET status = 'pending', error = ? WHERE id = ?`)
         .bind(`retrying: ${msg}`.slice(0, 500), id)
         .run();
       message.retry({ delaySeconds: Math.min(30 * 2 ** (message.attempts - 1), 600) });
       return;
     }
-    console.error(`analysis ${id} failed:`, msg);
-    await markFailed(env, id, msg);
+    console.error(`${target.kind} analysis ${id} failed:`, msg);
+    await markFailed(env, target, msg);
     message.ack();
   }
 }

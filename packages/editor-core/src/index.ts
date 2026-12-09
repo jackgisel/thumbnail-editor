@@ -6,3 +6,4 @@ export * from "./hit-test";
 export * from "./validate";
 export * from "./guide";
 export * from "./render";
+export * from "./text-layout";

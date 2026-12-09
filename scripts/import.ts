@@ -1,7 +1,8 @@
 /**
- * Bulk-imports thumbnail screenshots into the library.
+ * Bulk-imports thumbnail screenshots into the library, or source photos into the photo library.
  *
  *   pnpm ingest <dir|files...> [--url https://thumbnails.jackpacklabs.com] [--concurrency 4]
+ *   pnpm ingest --photos <dir|files...> [--tags "me,studio"]   # -> POST /api/photos, title from the filename
  *
  * Token: THUMBNAILS_TOKEN env var, or ~/.config/thumbnail-editor/token.
  * Each image gets a 640px-wide WebP preview (used by the AI analysis and the library grid).
@@ -29,24 +30,42 @@ interface Options {
   url: string;
   concurrency: number;
   paths: string[];
+  /** Import into the photo library (/api/photos) instead of the thumbnail library. */
+  photos: boolean;
+  /** Extra tags for --photos imports. */
+  tags: string[];
 }
 
+const USAGE = "Usage: pnpm ingest [--photos [--tags a,b]] <dir|files...> [--url URL] [--concurrency N]";
+
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { url: DEFAULT_URL, concurrency: 4, paths: [] };
+  const opts: Options = { url: DEFAULT_URL, concurrency: 4, paths: [], photos: false, tags: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--url") opts.url = argv[++i] ?? opts.url;
     else if (arg.startsWith("--url=")) opts.url = arg.slice(6);
     else if (arg === "--concurrency") opts.concurrency = Number(argv[++i]);
     else if (arg.startsWith("--concurrency=")) opts.concurrency = Number(arg.slice(14));
+    else if (arg === "--photos") opts.photos = true;
+    else if (arg === "--tags") opts.tags = splitTags(argv[++i]);
+    else if (arg.startsWith("--tags=")) opts.tags = splitTags(arg.slice(7));
     else if (arg === "-h" || arg === "--help") {
-      console.log("Usage: pnpm ingest <dir|files...> [--url URL] [--concurrency N]");
+      console.log(USAGE);
       process.exit(0);
     } else if (arg !== "--") opts.paths.push(arg);
   }
   if (!Number.isInteger(opts.concurrency) || opts.concurrency < 1) opts.concurrency = 4;
   opts.url = opts.url.replace(/\/+$/, "");
   return opts;
+}
+
+function splitTags(raw: string | undefined): string[] {
+  return (raw ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+
+/** "jon_taffer-shocked.jpg" -> "jon taffer shocked" */
+function titleFromFilename(file: string): string {
+  return basename(file, extname(file)).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 async function readToken(): Promise<string> {
@@ -111,9 +130,13 @@ async function importOne(file: string, opts: Options, token: string): Promise<{ 
   if (width) form.append("width", String(width));
   if (height) form.append("height", String(height));
   if (colors.length) form.append("colors", JSON.stringify(colors));
+  if (opts.photos) {
+    form.append("title", titleFromFilename(file));
+    if (opts.tags.length) form.append("tags", JSON.stringify(opts.tags));
+  }
 
   for (let attempt = 1; ; attempt += 1) {
-    const res = await fetch(`${opts.url}/api/thumbnails`, {
+    const res = await fetch(`${opts.url}/api/${opts.photos ? "photos" : "thumbnails"}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       body: form,
@@ -129,19 +152,20 @@ async function importOne(file: string, opts: Options, token: string): Promise<{ 
     const body = (await res.json().catch(() => ({}))) as {
       duplicate?: boolean;
       thumbnail?: { id: string };
+      photo?: { id: string };
       error?: string;
       detail?: string;
     };
     if (res.status === 401) throw new Error("Unauthorized: check your token");
     if (!res.ok) return { outcome: "failed", detail: `HTTP ${res.status} ${body.error ?? ""} ${body.detail ?? ""}`.trim() };
-    return { outcome: body.duplicate ? "duplicate" : "new", detail: body.thumbnail?.id ?? "" };
+    return { outcome: body.duplicate ? "duplicate" : "new", detail: (body.photo ?? body.thumbnail)?.id ?? "" };
   }
 }
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.paths.length === 0) {
-    console.error("Usage: pnpm ingest <dir|files...> [--url URL] [--concurrency N]");
+    console.error(USAGE);
     process.exit(1);
   }
   const token = await readToken();
@@ -150,7 +174,7 @@ async function main(): Promise<void> {
     console.log("No images found.");
     return;
   }
-  console.log(`Importing ${files.length} image(s) to ${opts.url} with concurrency ${opts.concurrency}`);
+  console.log(`Importing ${files.length} image(s) into the ${opts.photos ? "photo" : "thumbnail"} library at ${opts.url} with concurrency ${opts.concurrency}`);
 
   const counts: Record<Outcome, number> = { new: 0, duplicate: 0, failed: 0, skipped: 0 };
   const failures: string[] = [];
@@ -179,7 +203,7 @@ async function main(): Promise<void> {
 
   console.log(`\nDone: ${counts.new} new, ${counts.duplicate} duplicate, ${counts.skipped} skipped, ${counts.failed} failed.`);
   if (failures.length) console.log(`\nProblems:\n  ${failures.join("\n  ")}`);
-  if (counts.new > 0) console.log("AI analysis runs in the background; check progress in the library.");
+  if (counts.new > 0) console.log(`AI analysis runs in the background; check progress in the ${opts.photos ? "Photos page" : "library"}.`);
   if (counts.failed > 0) process.exitCode = 1;
 }
 

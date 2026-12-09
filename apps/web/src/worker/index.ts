@@ -5,6 +5,7 @@ import { isAuthenticated, login, logout, requireAuth } from "./lib/auth";
 import { type AppEnv, errorHandler } from "./lib/http";
 import { handleMcpRequest } from "./mcp/server";
 import { aiRoutes } from "./routes/ai";
+import { photoRoutes, webPhotoRoutes } from "./routes/photos";
 import { projectRoutes } from "./routes/projects";
 import { libraryRoutes, thumbnailRoutes } from "./routes/thumbnails";
 import { uploadRoutes } from "./routes/uploads";
@@ -37,6 +38,8 @@ app.route("/api", libraryRoutes);
 app.route("/api/projects", projectRoutes);
 app.route("/api/uploads", uploadRoutes);
 app.route("/api/ai", aiRoutes);
+app.route("/api/photos", photoRoutes);
+app.route("/api/web-photos", webPhotoRoutes);
 
 app.all("/mcp", (c) => handleMcpRequest(c.req.raw, c.env));
 

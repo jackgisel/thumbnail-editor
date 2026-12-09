@@ -9,6 +9,7 @@ import {
   Lock,
   Square,
   Trash2,
+  Triangle,
   Type,
   Unlock,
 } from "lucide-react";
@@ -33,6 +34,7 @@ const TYPE_ICON = {
   rect: Square,
   ellipse: Circle,
   image: ImageIcon,
+  polygon: Triangle,
 } as const;
 
 export function LayerList({

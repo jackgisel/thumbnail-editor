@@ -8,3 +8,5 @@
 - Before deploying: `pnpm typecheck && pnpm test && pnpm build`. Deploy with `pnpm run deploy` (plain `pnpm deploy` is a built-in pnpm command).
 - Never commit the owner token. It lives in `~/.config/thumbnail-editor/token` and in the Worker secret `OWNER_TOKEN`.
 - The library is reachable through the `thumbnails` MCP server (`.mcp.json`) when `THUMBNAILS_TOKEN` is set.
+- Web image fetches (photo import, web-photo search) go through `apps/web/src/worker/lib/fetch-image.ts` (`checkImportUrl`, `fetchImage`): public http(s) hosts only, re-checked on every redirect. Don't call `fetch` on user-supplied URLs directly.
+- Photo cutouts are made in the browser (`src/react-app/lib/background-removal/`, MODNet via transformers.js on wasm; WebGPU gave corrupt masks). Use permissively licensed models only: not BRIA RMBG, which is non-commercial.

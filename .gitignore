@@ -13,3 +13,5 @@ coverage/
 *.tsbuildinfo
 .pnpm-store/
 .vite/
+
+.playwright-mcp/

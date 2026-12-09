@@ -4,6 +4,7 @@ import { useEditorShortcuts } from "@/hooks/use-editor-shortcuts";
 import { useEditorState, type ImagePlacement } from "@/hooks/use-editor-state";
 import { EditorCanvas } from "./EditorCanvas";
 import { LayerList } from "./LayerList";
+import { PhotoPicker, type PhotoChoice } from "./PhotoPicker";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ReferencePanel } from "./ReferencePanel";
 import { Toolbar } from "./Toolbar";
@@ -92,6 +93,25 @@ export function EditorWorkspace({
     [editor, flash],
   );
 
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
+  const addPhoto = useCallback(
+    async ({ photo, variant }: PhotoChoice) => {
+      setPhotoPickerOpen(false);
+      const cutout = variant === "cutout" && photo.cutoutUrl;
+      try {
+        await editor.addImage(cutout ? photo.cutoutUrl! : photo.url, {
+          name: `${photo.title || "Photo"}${cutout ? " (cutout)" : ""}`,
+          photoId: photo.id,
+          // Crop a cutout to its subject so the layer box hugs the person.
+          crop: cutout && photo.cutoutBox ? { x: photo.cutoutBox.x, y: photo.cutoutBox.y, width: photo.cutoutBox.width, height: photo.cutoutBox.height } : undefined,
+        });
+      } catch (error) {
+        flash({ tone: "error", text: `Could not add photo: ${errorText(error)}` });
+      }
+    },
+    [editor, flash],
+  );
+
   const handleExport = useCallback(async () => {
     setBusy("export");
     try {
@@ -142,7 +162,9 @@ export function EditorWorkspace({
         onAddText={editor.addText}
         onAddRect={editor.addRect}
         onAddEllipse={editor.addEllipse}
+        onAddPolygon={editor.addPolygon}
         onAddImage={(file) => void addFiles([file])}
+        onAddPhoto={() => setPhotoPickerOpen(true)}
         onExport={() => void handleExport()}
         busy={busy}
         status={status}
@@ -188,6 +210,7 @@ export function EditorWorkspace({
           textInputRef={textInputRef}
         />
       </div>
+      <PhotoPicker open={photoPickerOpen} onClose={() => setPhotoPickerOpen(false)} onPick={(c) => void addPhoto(c)} />
     </div>
   );
 }
