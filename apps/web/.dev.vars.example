@@ -1,3 +1,2 @@
-# Optional local overrides for wrangler/vite Worker env.
-# AI Gateway id also lives in wrangler.jsonc vars; override here if needed.
-AI_GATEWAY_ID=default
+# Local Worker secrets. Copy to .dev.vars.
+OWNER_TOKEN=dev-token

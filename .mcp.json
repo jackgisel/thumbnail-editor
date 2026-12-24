@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "thumbnails": {
+      "type": "http",
+      "url": "https://thumbnails.jackpacklabs.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${THUMBNAILS_TOKEN}"
+      }
+    }
+  }
+}

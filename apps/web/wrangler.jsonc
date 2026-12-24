@@ -2,39 +2,56 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "thumbnail-editor",
   "main": "./src/worker/index.ts",
-  // Match installed workerd; bump when upgrading wrangler/workerd.
-  "compatibility_date": "2026-08-11",
+  "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
   },
   "upload_source_maps": true,
+  "routes": [
+    { "pattern": "thumbnails.jackpacklabs.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist/client",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // API, MCP and file routes must hit the Worker, never the SPA fallback.
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*"]
   },
-  // R2 originals / harvested crops — create bucket before deploy
+  // Originals, previews and project exports.
   "r2_buckets": [
     {
-      "binding": "ASSETS",
-      "bucket_name": "thumbnail-editor-assets",
-      "preview_bucket_name": "thumbnail-editor-assets-preview"
+      "binding": "BUCKET",
+      "bucket_name": "thumbnail-editor-assets"
     }
   ],
-  // Asset metadata / tags — replace database_id before deploy
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "thumbnail-editor",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "302f85c4-5abd-4aea-a66c-b8191d760528",
+      "migrations_dir": "migrations"
     }
   ],
-  // Workers AI + AI Gateway placeholder. Real AI calls need Cloudflare auth
-  // (`CLOUDFLARE_API_TOKEN`) and typically `remote: true` during local dev.
+  // Vision analysis runs off the request path so bulk imports don't hit AI rate limits.
+  "queues": {
+    "producers": [{ "binding": "ANALYSIS_QUEUE", "queue": "thumbnail-analysis" }],
+    "consumers": [
+      {
+        "queue": "thumbnail-analysis",
+        "max_batch_size": 4,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "thumbnail-analysis-dlq"
+      }
+    ]
+  },
+  // AI has no local simulator: always call the real Workers AI (needs `wrangler login` in dev).
   "ai": {
-    "binding": "AI"
+    "binding": "AI",
+    "remote": true
   },
   "vars": {
     "AI_GATEWAY_ID": "default"
   }
+  // Secrets (wrangler secret put): OWNER_TOKEN
 }

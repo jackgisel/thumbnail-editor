@@ -1,94 +1,96 @@
-import { useCallback, useEffect } from "react";
-import {
-  exportDocumentPng,
-  updateLayer,
-  type Document,
-} from "@thumbnail-editor/editor-core";
-import { EditorCanvas } from "@/components/editor/EditorCanvas";
-import { LayerList } from "@/components/editor/LayerList";
-import { PropertiesPanel } from "@/components/editor/PropertiesPanel";
-import { Toolbar } from "@/components/editor/Toolbar";
-import { useEditorState } from "@/hooks/use-editor-state";
+import { useEffect, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
+import { AppShell } from "@/components/app/AppShell";
+import { AuthProvider, LibraryProvider, useAuth } from "@/components/app/AppState";
+import { LoginScreen } from "@/components/app/LoginScreen";
+import { UploadProvider } from "@/components/library/UploadQueue";
+import { UploadTray } from "@/components/library/UploadTray";
+import { Button } from "@/components/ui/button";
+import { ConfirmProvider } from "@/components/ui/dialog";
+import { LibraryPage } from "@/pages/LibraryPage";
+import { NewProjectPage } from "@/pages/NewProjectPage";
+import { ProjectEditorPage } from "@/pages/ProjectEditorPage";
+import { ProjectsPage } from "@/pages/ProjectsPage";
+import { Link, matchPath, navigate, useLocation } from "@/lib/router";
 
-export default function App() {
-  const editor = useEditorState();
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, { replace: true }), [to]);
+  return null;
+}
 
-  const handleExport = useCallback(async () => {
-    const blob = await exportDocumentPng(editor.document);
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "thumbnail.png";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }, [editor.document]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const meta = event.metaKey || event.ctrlKey;
-      if (meta && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        if (event.shiftKey) editor.redo();
-        else editor.undo();
-      }
-      if (
-        (event.key === "Delete" || event.key === "Backspace") &&
-        !(event.target instanceof HTMLInputElement) &&
-        !(event.target instanceof HTMLTextAreaElement)
-      ) {
-        event.preventDefault();
-        editor.deleteSelected();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editor]);
-
-  const commitDoc = (next: Document) => editor.commit(next);
-
+function NotFound() {
   return (
-    <div className="flex h-full flex-col">
-      <Toolbar
-        canUndo={editor.canUndo}
-        canRedo={editor.canRedo}
-        onUndo={editor.undo}
-        onRedo={editor.redo}
-        onAddText={editor.addText}
-        onAddRect={editor.addRect}
-        onAddEllipse={editor.addEllipse}
-        onAddImage={(file) => void editor.addImageFromFile(file)}
-        onExport={() => void handleExport()}
-      />
-      <div className="flex min-h-0 flex-1">
-        <LayerList
-          layers={editor.document.layers}
-          selectedId={editor.selectedId}
-          onSelect={editor.select}
-          onToggleVisible={(id, visible) =>
-            editor.commit(updateLayer(editor.document, id, { visible }))
-          }
-          onToggleLocked={(id, locked) =>
-            editor.commit(updateLayer(editor.document, id, { locked }))
-          }
-          onMove={editor.moveLayer}
-        />
-        <main className="min-w-0 flex-1">
-          <EditorCanvas
-            document={editor.document}
-            selectedId={editor.selectedId}
-            onSelect={editor.select}
-            onCommit={commitDoc}
-          />
-        </main>
-        <PropertiesPanel
-          layer={editor.selectedLayer}
-          background={editor.document.background}
-          onChangeBackground={(background) =>
-            editor.commit({ ...editor.document, background })
-          }
-          onChange={editor.patchSelected}
-        />
+    <div className="flex h-full items-center justify-center p-6">
+      <div className="text-center">
+        <h1 className="text-lg font-semibold text-slate-50">Page not found</h1>
+        <p className="mt-2 text-sm text-slate-400">There's nothing at this address.</p>
+        <Button asChild className="mt-5" variant="secondary">
+          <Link to="/library">Go to library</Link>
+        </Button>
       </div>
     </div>
+  );
+}
+
+function Routes() {
+  const { pathname } = useLocation();
+  const path = pathname.replace(/\/+$/, "") || "/";
+
+  let page: ReactNode;
+  let m: Record<string, string> | null;
+  if (path === "/") page = <Redirect to="/library" />;
+  else if (path === "/library") page = <LibraryPage />;
+  else if ((m = matchPath("/library/:id", path))) page = <LibraryPage detailId={m.id} />;
+  else if (path === "/projects") page = <ProjectsPage />;
+  else if (path === "/projects/new") page = <NewProjectPage />;
+  else if ((m = matchPath("/projects/:id", path))) page = <ProjectEditorPage key={m.id} id={m.id} />;
+  else page = <NotFound />;
+
+  return <AppShell>{page}</AppShell>;
+}
+
+/** Stop a stray file drop from navigating the tab to the file. */
+function useGlobalDropGuard() {
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
+}
+
+function Gate() {
+  const { status } = useAuth();
+  useGlobalDropGuard();
+  if (status === "checking") {
+    return (
+      <div className="flex h-full items-center justify-center text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />
+      </div>
+    );
+  }
+  if (status === "unauthenticated") return <LoginScreen />;
+  return (
+    <LibraryProvider>
+      <UploadProvider>
+        <ConfirmProvider>
+          <Routes />
+          <UploadTray />
+        </ConfirmProvider>
+      </UploadProvider>
+    </LibraryProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   );
 }
